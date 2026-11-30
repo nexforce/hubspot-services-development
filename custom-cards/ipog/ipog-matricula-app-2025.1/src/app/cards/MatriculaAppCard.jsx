@@ -388,15 +388,32 @@ const Extension = ({ context, runServerless, sendAlert, actions }) => {
         parameters: {
           dealId: context.crm.objectId,
           classObjectId: classObjectId,
+          syncDealProperties: true,
         },
       });
 
       if (response.status === "SUCCESS") {
         setManualTurmaData(response.response);
-        sendAlert({
-          type: "success",
-          message: "Dados da turma atualizados!",
-        });
+        // O negócio acabou de receber turmaidentificador e turmacodigo: recarrega
+        // para o card e o checkout lerem o valor novo, não o do carregamento.
+        await actions.refreshObjectProperties();
+
+        const sync = response.response?.sync;
+        if (sync?.applied) {
+          const turma =
+            sync.properties?.turmaidentificador || sync.properties?.turmacodigo;
+          sendAlert({
+            type: "success",
+            message: `Dados da turma atualizados e negócio sincronizado (${turma}).`,
+          });
+        } else {
+          sendAlert({
+            type: "warning",
+            message: `Dados da turma atualizados na tela, mas o negócio não foi sincronizado. ${
+              sync?.reason || ""
+            }`.trim(),
+          });
+        }
       } else {
         setManualTurmaData({});
         sendAlert({
