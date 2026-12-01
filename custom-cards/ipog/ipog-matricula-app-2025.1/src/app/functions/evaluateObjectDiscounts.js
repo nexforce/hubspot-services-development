@@ -30,6 +30,14 @@ const axios = require("axios");
  *   mas o código segue em `codigodesconto` e vai em `planoDescontoVOs` na pré-matrícula.
  *   A marca é por categoria, porque um registro do objeto mapeia para um `categoria_sei`
  *   (2026-11-17).
+ * - `condicao_data_criacao_*` restringe pela data de criação do negócio (`createdate`),
+ *   comparada no dia do calendário de America/Sao_Paulo (UTC-03:00). `antes_de` e
+ *   `depois_de` usam somente a data início; `entre` usa início e fim, e a data fim vazia
+ *   vale como intervalo aberto à direita (2026-12-01).
+ * - `tag_do_negocio` casa com a tag nativa do negócio (`hs_tag_ids`). A API do HubSpot
+ *   não expõe o nome da tag (o endpoint crm/object-tags exige um escopo em beta fechado),
+ *   então a regra guarda o ID interno: basta UMA tag do negócio bater (OR), e vazio não
+ *   restringe (2026-12-01).
  *
  * Módulo autocontido de propósito: o empacotador do HubSpot não inclui arquivos
  * auxiliares importados por caminho relativo (lição dos builds #38/#39).
@@ -391,6 +399,8 @@ const DEAL_PROPERTIES = [
   "modalidade_de_interesse",
   "hubspot_team_id",
   "turma",
+  "createdate",
+  "hs_tag_ids",
 ];
 
 const DISCOUNT_PROPERTIES = [
@@ -409,9 +419,25 @@ const DISCOUNT_PROPERTIES = [
   "forma_pagamento",
   "equipe",
   "turma",
+  "tag_do_negocio",
   "condicao_parcelas_operador",
   "condicao_parcelas_valor",
   "condicao_parcelas_valor_2",
+  "condicao_data_criacao_operador",
+  "condicao_data_criacao_inicio",
+  "condicao_data_criacao_fim",
+];
+
+// Propriedades que podem ainda não existir na conta (deploy antes da criação). O search
+// devolve 400 quando falta uma delas, e isso derrubaria TODA a avaliação. O fallback
+// remove só a propriedade ausente, então o card segue com os demais critérios em vez de
+// sumir com todos os descontos.
+const OPTIONAL_DISCOUNT_PROPERTIES = [
+  ANTECIPACAO_FLAG,
+  "tag_do_negocio",
+  "condicao_data_criacao_operador",
+  "condicao_data_criacao_inicio",
+  "condicao_data_criacao_fim",
 ];
 
 function parseNumber(value) {
@@ -444,6 +470,53 @@ function toDate(value) {
   if (!value) return null;
   const parsed = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+// O portal opera em America/Sao_Paulo (UTC-03:00, sem horário de verão desde 2019).
+// `createdate` chega em UTC: antes de comparar com uma propriedade date, converte para o
+// dia do calendário local. Sem isso, um negócio criado às 22h de 30/11 contaria como 01/12.
+const OFFSET_FUSO_NEGOCIO_MS = 3 * 60 * 60 * 1000;
+
+/** Propriedade date -> "YYYY-MM-DD", ou null quando vazia/inválida. */
+function toDateOnly(value) {
+  if (!value) return null;
+  const iso = String(value).trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : null;
+}
+
+/** Datetime UTC (ou date já pronta) -> "YYYY-MM-DD" no fuso do negócio. */
+function toLocalDateOnly(value) {
+  if (!value) return null;
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(parsed.getTime() - OFFSET_FUSO_NEGOCIO_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Avalia a data de criação do negócio contra o critério (operador, data início, data fim).
+ * Retorna `null` quando não há critério e `true`/`false` quando há.
+ * Operador sem data início é critério inválido e não libera o desconto (falha fechada:
+ * melhor esconder o desconto do que aplicá-lo em quem não deveria). `entre` com data fim
+ * vazia vale como "a partir da data início", para não quebrar critério de uma data só.
+ */
+function evaluateCreationDate(operator, startRaw, endRaw, actualDate) {
+  const op = String(operator || "").trim();
+  if (!op) return null;
+  const start = toDateOnly(startRaw);
+  if (!start || !actualDate) return false;
+  const end = toDateOnly(endRaw);
+  switch (op) {
+    case "antes_de":
+      return actualDate < start;
+    case "depois_de":
+      return actualDate > start;
+    case "entre":
+      return actualDate >= start && (!end || actualDate <= end);
+    default:
+      return false;
+  }
 }
 
 /** Multisseleção: vazio não restringe; "Todas as opções" é curinga; casa se QUALQUER opção da regra existir no negócio. */
@@ -479,6 +552,26 @@ function matchTeam(ruleRaw, teamName) {
   if (!team) return { applies: true, matched: false };
   const matched = ruleValues.some((ruleValue) => team.includes(normalize(ruleValue)));
   return { applies: true, matched };
+}
+
+/**
+ * Tag do negócio: a regra guarda o ID interno da tag, porque a API do HubSpot não expõe o
+ * nome (o endpoint crm/object-tags exige um escopo em beta fechado). Vazio não restringe;
+ * basta UMA tag do negócio bater (OR). Sem tag no negócio e com critério na regra, não casa.
+ */
+function matchDealTag(ruleRaw, dealTags) {
+  const ruleValues = splitValues(ruleRaw);
+  if (ruleValues.length === 0) return { applies: false, matched: true };
+  const tagIds = (Array.isArray(dealTags) ? dealTags : []).map((tag) => normalize(tag));
+  if (tagIds.length === 0) return { applies: true, matched: false };
+  const matched = ruleValues.some((ruleValue) => tagIds.includes(normalize(ruleValue)));
+  return { applies: true, matched };
+}
+
+/** Texto das tags do negócio para o trace. */
+function describeDealTags(dealTags) {
+  if (!Array.isArray(dealTags) || dealTags.length === 0) return "-";
+  return dealTags.join(";");
 }
 
 /**
@@ -565,6 +658,8 @@ function isWithinValidity(startRaw, endRaw, referenceDate) {
 /**
  * Núcleo puro: recebe as regras do objeto e o contexto do negócio, devolve as
  * categorias elegíveis. Sem HTTP, para ser testável isoladamente.
+ * `dataCriacao` é o `createdate` cru (datetime UTC) e `tagsDoNegocio` é a lista de IDs
+ * de `hs_tag_ids` já separada.
  */
 function evaluateObjectDiscounts(ctx = {}) {
   const {
@@ -578,14 +673,17 @@ function evaluateObjectDiscounts(ctx = {}) {
     formaPagamento = null,
     qtdeParcelas = null,
     referencia = null,
+    dataCriacao = null,
+    tagsDoNegocio = [],
   } = ctx;
 
   const referenceDate = toReferenceDate(referencia);
+  const dataCriacaoISO = toLocalDateOnly(dataCriacao);
   const trace = [];
   const eligible = [];
 
   // Diagnóstico: o card exibe este bloco para explicar por que uma regra caiu.
-  trace.push(`contexto: time=[${equipeTime || "sem time"}] unidade=[${unidade || "-"}] nivel=[${nivelDeInteresse || "-"}] modalidade=[${modalidadeDeInteresse || "-"}] forma=[${formaPagamento || "-"}] turma=[${turma || "-"}]`);
+  trace.push(`contexto: time=[${equipeTime || "sem time"}] unidade=[${unidade || "-"}] nivel=[${nivelDeInteresse || "-"}] modalidade=[${modalidadeDeInteresse || "-"}] forma=[${formaPagamento || "-"}] turma=[${turma || "-"}] criado=[${dataCriacaoISO || "-"}] tags=[${describeDealTags(tagsDoNegocio)}]`);
 
   for (const rule of rules) {
     const nome = rule.nome_do_desconto || rule.codigo_desconto || "(sem nome)";
@@ -611,6 +709,7 @@ function evaluateObjectDiscounts(ctx = {}) {
       ["equipe", matchTeam(rule.equipe, equipeTime)],
       ["turma", matchMultiValues(rule.turma, turma)],
       ["forma_pagamento", matchMultiValues(rule.forma_pagamento, formaPagamento)],
+      ["tag_do_negocio", matchDealTag(rule.tag_do_negocio, tagsDoNegocio)],
     ];
     const failed = checks.filter(([, result]) => result.applies && !result.matched);
     if (failed.length > 0) {
@@ -621,6 +720,20 @@ function evaluateObjectDiscounts(ctx = {}) {
         })
         .join(", ");
       trace.push(`ignorada (${failed.map(([field]) => field).join(", ")}): ${nome} | ${detalhe}`);
+      continue;
+    }
+
+    // Data de criação do negócio: critério próprio, com operador e até duas datas.
+    const dataCriacaoOk = evaluateCreationDate(
+      rule.condicao_data_criacao_operador,
+      rule.condicao_data_criacao_inicio,
+      rule.condicao_data_criacao_fim,
+      dataCriacaoISO,
+    );
+    if (dataCriacaoOk === false) {
+      trace.push(
+        `ignorada (data de criação): ${nome} | operador=[${rule.condicao_data_criacao_operador || "-"}] inicio=[${rule.condicao_data_criacao_inicio || "-"}] fim=[${rule.condicao_data_criacao_fim || "-"}] criado=[${dataCriacaoISO || "-"}]`,
+      );
       continue;
     }
 
@@ -688,6 +801,9 @@ exports.resolveTeamName = resolveTeamName;
 exports.getTeamMapForPortal = getTeamMapForPortal;
 exports.parseNumber = parseNumber;
 exports.evaluateInstallments = evaluateInstallments;
+exports.evaluateCreationDate = evaluateCreationDate;
+exports.matchDealTag = matchDealTag;
+exports.toLocalDateOnly = toLocalDateOnly;
 
 /**
  * Pagina o search do objeto Descontos e devolve só as propriedades das regras.
@@ -762,22 +878,29 @@ exports.main = async (context = {}) => {
     const dealProps = dealResponse.data.properties || {};
 
     let rules;
-    try {
-      rules = await fetchAllRules(headers, discountsObjectId, DISCOUNT_PROPERTIES);
-    } catch (error) {
-      // A propriedade da flag precisa existir na conta antes do deploy: o search
-      // devolve 400 quando ela não existe, e isso derrubaria TODA a avaliação.
-      // O fallback avalia sem a flag, então nada é marcado, em vez de sumir com
-      // todos os descontos do card.
-      const mensagem = String(error.response?.data?.message || "");
-      if (error.response?.status === 400 && mensagem.includes(ANTECIPACAO_FLAG)) {
-        console.warn(`${ANTECIPACAO_FLAG} ausente nesta conta; avaliando sem a flag.`);
-        rules = await fetchAllRules(
-          headers,
-          discountsObjectId,
-          DISCOUNT_PROPERTIES.filter((name) => name !== ANTECIPACAO_FLAG),
+    let properties = DISCOUNT_PROPERTIES;
+    for (let tentativa = 0; ; tentativa += 1) {
+      try {
+        rules = await fetchAllRules(headers, discountsObjectId, properties);
+        break;
+      } catch (error) {
+        // Criar a propriedade na conta é pré-requisito do deploy: o search devolve 400
+        // quando ela não existe, e isso derrubaria TODA a avaliação. O fallback remove
+        // apenas a propriedade ausente e avalia sem ela, então o card fica com os
+        // critérios que já existem em vez de perder todos os descontos.
+        const mensagem = String(error.response?.data?.message || "");
+        const ausente = OPTIONAL_DISCOUNT_PROPERTIES.find(
+          (name) => properties.includes(name) && mensagem.includes(name),
         );
-      } else {
+        if (
+          error.response?.status === 400 &&
+          ausente &&
+          tentativa < OPTIONAL_DISCOUNT_PROPERTIES.length
+        ) {
+          console.warn(`${ausente} ausente nesta conta; avaliando sem a propriedade.`);
+          properties = properties.filter((name) => name !== ausente);
+          continue;
+        }
         throw error;
       }
     }
@@ -786,6 +909,12 @@ exports.main = async (context = {}) => {
     console.log(
       "Time do negócio:",
         JSON.stringify({ portalId, hubspot_team_id: dealProps.hubspot_team_id, nome: equipeTime }),
+    );
+
+    const tagsDoNegocio = splitValues(dealProps.hs_tag_ids);
+    console.log(
+      "Tags do negócio:",
+      JSON.stringify({ portalId, hs_tag_ids: dealProps.hs_tag_ids, tags: tagsDoNegocio }),
     );
 
     const result = evaluateObjectDiscounts({
@@ -798,6 +927,8 @@ exports.main = async (context = {}) => {
       formaPagamento: formaPagamento || null,
       qtdeParcelas: parseNumber(qtdeParcelas),
       referencia: referencia || null,
+      dataCriacao: dealProps.createdate,
+      tagsDoNegocio,
     });
 
     console.log(
