@@ -8,6 +8,9 @@ const {
   evaluateObjectDiscounts,
   resolveTeamName,
   getTeamMapForPortal,
+  evaluateCreationDate,
+  matchDealTag,
+  toLocalDateOnly,
 } = require("../src/app/functions/evaluateObjectDiscounts");
 
 const REFERENCIA = "2026-10-07";
@@ -27,9 +30,13 @@ const baseRule = (overrides = {}) => ({
   forma_pagamento: "",
   equipe: "",
   turma: "",
+  tag_do_negocio: "",
   condicao_parcelas_operador: "",
   condicao_parcelas_valor: "",
   condicao_parcelas_valor_2: "",
+  condicao_data_criacao_operador: "",
+  condicao_data_criacao_inicio: "",
+  condicao_data_criacao_fim: "",
   ...overrides,
 });
 
@@ -417,5 +424,203 @@ run("evaluateInstallments: entre 3 e 6 com 4 = true", {}, (r) => {
 run("evaluateInstallments: entre 3 e 6 com 7 = false", {}, (r) => {
   assert.strictEqual(evaluateInstallments("entre", "3", "6", 7), false);
 }, { checkTrace: false });
+
+// 15. Data de criação do negócio
+run(
+  "sem critério de data de criação não restringe",
+  { rules: [baseRule()], dataCriacao: "2020-01-10T12:00:00.000Z" },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "antes_de libera negócio criado antes da data início",
+  {
+    rules: [baseRule({ condicao_data_criacao_operador: "antes_de", condicao_data_criacao_inicio: "2026-12-01" })],
+    dataCriacao: "2026-11-30T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "antes_de bloqueia negócio criado no mesmo dia da data início",
+  {
+    rules: [baseRule({ condicao_data_criacao_operador: "antes_de", condicao_data_criacao_inicio: "2026-12-01" })],
+    dataCriacao: "2026-12-01T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "antes_de funciona sem data fim preenchida",
+  {
+    rules: [
+      baseRule({
+        condicao_data_criacao_operador: "antes_de",
+        condicao_data_criacao_inicio: "2026-12-01",
+        condicao_data_criacao_fim: "",
+      }),
+    ],
+    dataCriacao: "2026-11-01T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "depois_de libera negócio criado depois da data início e ignora data fim vazia",
+  {
+    rules: [
+      baseRule({
+        condicao_data_criacao_operador: "depois_de",
+        condicao_data_criacao_inicio: "2026-11-30",
+        condicao_data_criacao_fim: "",
+      }),
+    ],
+    dataCriacao: "2026-12-01T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "depois_de bloqueia negócio criado antes da data início",
+  {
+    rules: [baseRule({ condicao_data_criacao_operador: "depois_de", condicao_data_criacao_inicio: "2026-11-30" })],
+    dataCriacao: "2026-11-29T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "entre respeita as duas datas, inclusive nos extremos",
+  {
+    rules: [
+      baseRule({
+        condicao_data_criacao_operador: "entre",
+        condicao_data_criacao_inicio: "2026-11-01",
+        condicao_data_criacao_fim: "2026-11-30",
+      }),
+    ],
+    dataCriacao: "2026-11-30T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "entre bloqueia negócio criado depois da data fim",
+  {
+    rules: [
+      baseRule({
+        condicao_data_criacao_operador: "entre",
+        condicao_data_criacao_inicio: "2026-11-01",
+        condicao_data_criacao_fim: "2026-11-30",
+      }),
+    ],
+    dataCriacao: "2026-12-01T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "entre com data fim vazia vale como a partir da data início",
+  {
+    rules: [
+      baseRule({
+        condicao_data_criacao_operador: "entre",
+        condicao_data_criacao_inicio: "2026-11-01",
+        condicao_data_criacao_fim: "",
+      }),
+    ],
+    dataCriacao: "2026-12-05T15:00:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "operador de data sem data início não libera o desconto",
+  {
+    rules: [baseRule({ condicao_data_criacao_operador: "antes_de", condicao_data_criacao_inicio: "" })],
+    dataCriacao: "2026-11-30T15:00:00.000Z",
+  },
+  (r) => {
+    assert.deepStrictEqual(values(r), []);
+    assert.ok(r.trace.some((line) => line.includes("data de criação")));
+  },
+);
+run(
+  "data de criação usa o dia do calendário de São Paulo, não o dia UTC",
+  {
+    rules: [baseRule({ condicao_data_criacao_operador: "antes_de", condicao_data_criacao_inicio: "2026-12-01" })],
+    // 01/12 01:30 UTC = 30/11 22:30 em America/Sao_Paulo
+    dataCriacao: "2026-12-01T01:30:00.000Z",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run("toLocalDateOnly converte datetime UTC para o dia local", {}, () => {
+  assert.strictEqual(toLocalDateOnly("2026-12-01T01:30:00.000Z"), "2026-11-30");
+  assert.strictEqual(toLocalDateOnly("2026-12-01T03:30:00.000Z"), "2026-12-01");
+  assert.strictEqual(toLocalDateOnly("2026-11-30"), "2026-11-30");
+  assert.strictEqual(toLocalDateOnly(""), null);
+});
+run("evaluateCreationDate devolve null sem operador", {}, () => {
+  assert.strictEqual(evaluateCreationDate("", "2026-01-01", "", "2026-06-01"), null);
+  assert.strictEqual(evaluateCreationDate("entre", "2026-01-01", "", "2026-06-01"), true);
+  assert.strictEqual(evaluateCreationDate("entre", "2026-01-01", "", "2025-12-31"), false);
+});
+
+// 16. Tag do negócio (a regra guarda o ID interno da tag em hs_tag_ids)
+const TAGS_DO_NEGOCIO = ["29992415"];
+
+run(
+  "tag vazia não restringe",
+  { rules: [baseRule({ tag_do_negocio: "" })], tagsDoNegocio: TAGS_DO_NEGOCIO },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "tag do negócio casa pelo ID",
+  { rules: [baseRule({ tag_do_negocio: "29992415" })], tagsDoNegocio: TAGS_DO_NEGOCIO },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "basta uma tag do negócio bater com a regra",
+  {
+    rules: [baseRule({ tag_do_negocio: "29992415" })],
+    tagsDoNegocio: ["24046677", "29992415"],
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "várias tags na regra casam por qualquer uma",
+  {
+    rules: [baseRule({ tag_do_negocio: "24046677;29992415" })],
+    tagsDoNegocio: ["29992415"],
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "tag do negócio sem correspondência bloqueia o desconto",
+  {
+    rules: [baseRule({ tag_do_negocio: "29992415" })],
+    tagsDoNegocio: ["24046677"],
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "negócio sem tag não casa com critério de tag",
+  { rules: [baseRule({ tag_do_negocio: "29992415" })], tagsDoNegocio: [] },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "critério de tag combina com E com os demais critérios",
+  {
+    rules: [baseRule({ tag_do_negocio: "29992415", turma: "ADM11262M" })],
+    tagsDoNegocio: TAGS_DO_NEGOCIO,
+    turma: "OUTRA",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "trace mostra a data de criação e as tags do negócio",
+  { rules: [baseRule()], tagsDoNegocio: TAGS_DO_NEGOCIO, dataCriacao: "2026-11-30T15:00:00.000Z" },
+  (r) => {
+    assert.ok(r.trace.some((line) => line.includes("criado=[2026-11-30]")));
+    assert.ok(r.trace.some((line) => line.includes("tags=[29992415]")));
+  },
+);
+run("matchDealTag compara IDs e ignora espaço", {}, () => {
+  assert.deepStrictEqual(matchDealTag("", TAGS_DO_NEGOCIO), { applies: false, matched: true });
+  assert.deepStrictEqual(matchDealTag("29992415", TAGS_DO_NEGOCIO), { applies: true, matched: true });
+  assert.deepStrictEqual(matchDealTag(" 29992415 ", TAGS_DO_NEGOCIO), { applies: true, matched: true });
+  assert.deepStrictEqual(matchDealTag("24046677", TAGS_DO_NEGOCIO), { applies: true, matched: false });
+});
 
 console.log(`\n${passed} testes do motor de descontos do objeto passaram.`);
