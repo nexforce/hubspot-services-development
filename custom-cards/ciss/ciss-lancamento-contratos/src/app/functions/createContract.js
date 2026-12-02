@@ -9,16 +9,13 @@
 // Proposta" / "ID Item Módulo"): cada chave é o ID do modelo e a lista são os
 // SKUs do módulo associados a ele. Ao receber um novo modelos.csv, regenere
 // este bloco inteiro a partir do CSV, sem editar os SKUs manualmente aqui.
+// Versão atual: planilha "Modelo de Proposta - Atualizado 19_11_2026".
 //
-// Exceção: o SKU "1634" (CISSPoder: Horas Técnicas) foi adicionado à mão aos
-// 8 modelos de origem CISSPoder ("9", "10", "11", "12", "13", "14", "17",
-// "22") porque modelos.csv ainda não tem uma linha para esse item em nenhum
-// deles. Regra de negócio: todo modelo CISSPoder passa a conter o item 1634,
-// que é o alvo exclusivo da consolidação de desconto de horas técnicas em
-// discount-card (ver CLAUDE.md de discount-card, "Categories & discount
-// math"). Quando modelos.csv for atualizado pela CISS com a linha oficial do
-// item 1634 para cada um desses modelos, regenere o bloco inteiro a partir
-// do CSV e esta exceção deixa de existir.
+// Regra de negócio: todo modelo CISSPoder ("9", "10", "11", "12", "13", "14",
+// "17", "22") contém o SKU "1634" (Horas Técnicas), que é o alvo exclusivo da
+// consolidação de desconto de horas técnicas em discount-card (ver CLAUDE.md
+// de discount-card, "Categories & discount math"). Ao regenerar este bloco,
+// confira que o 1634 continua nesses 8 modelos.
 
 const axios = require("axios");
 
@@ -879,7 +876,7 @@ const modelsMap = {
     "1082",
     "1183",
   ],
-  // CissLive Franquia OAKBerry
+  // CISSLive Franquia OAKBerry
   "26": [
     "1216",
     "1217",

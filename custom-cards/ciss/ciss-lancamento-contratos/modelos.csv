@@ -76,82 +76,82 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 20,CISSLive Franquia CRM,64,CISSLive,211,Vendas,1236,Meta de Vendas - Integração com Software de Terceiros
 20,CISSLive Franquia CRM,64,CISSLive,211,Vendas,1183,Nota origem Cupom - Integração com Software de Terceiros
 20,CISSLive Franquia CRM,64,CISSLive,211,Vendas,1293,PlugAPI - adicional por delivery/parceiro
-26,CissLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1216,Análise Operacional
-26,CissLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1217,Indicadores
-26,CissLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1281,Relatório
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1169,Acessos
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1171,Alteração em Lote
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1299,Cadastro KDS
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1167,Cartões
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1462,Contas Bancárias
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1162,Contábil
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1164,Convênio
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1160,Empresa
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1163,Estoque
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1161,Fiscal
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1166,Forma de Pagamento
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1170,Importação
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1165,Operação
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1518,Organização Fornecedor
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1159,Pessoa
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1168,Processos
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1158,Produto
-26,CissLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1263,Tags
-26,CissLive Franquia OAKBerry,64,CISSLive,225,Central,1203,Atender Solicitações
-26,CissLive Franquia OAKBerry,64,CISSLive,225,Central,1204,CEP
-26,CissLive Franquia OAKBerry,64,CISSLive,209,CISSLive,1488,Alteração Cadastral
-26,CissLive Franquia OAKBerry,64,CISSLive,209,CISSLive,1083,Retaguarda
-26,CissLive Franquia OAKBerry,64,CISSLive,224,CISSLive APP,1205,CISSLive APP (Por Dispositivo Móvel)
-26,CissLive Franquia OAKBerry,64,CISSLive,215,Compra,1178,Compra
-26,CissLive Franquia OAKBerry,64,CISSLive,215,Compra,1179,Devolução de Compra - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,215,Compra,1180,Pedido de Compra
-26,CissLive Franquia OAKBerry,64,CISSLive,215,Compra,1177,Radar NFE - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,215,Compra,1284,Sugestão de Compra
-26,CissLive Franquia OAKBerry,64,CISSLive,220,Configuração,1197,Configuração de Caixa - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,220,Configuração,1198,Configuração de Sistema
-26,CissLive Franquia OAKBerry,64,CISSLive,220,Configuração,1532,Configuração do Ambiente
-26,CissLive Franquia OAKBerry,64,CISSLive,220,Configuração,1199,Integração
-26,CissLive Franquia OAKBerry,64,CISSLive,218,Contábil,1495,Apuração do CMV
-26,CissLive Franquia OAKBerry,64,CISSLive,218,Contábil,1195,Demonstrativo de Balancete
-26,CissLive Franquia OAKBerry,64,CISSLive,218,Contábil,1193,Demonstrativo de Resultados(DRE)
-26,CissLive Franquia OAKBerry,64,CISSLive,218,Contábil,1194,Encerramento de exercicio
-26,CissLive Franquia OAKBerry,64,CISSLive,218,Contábil,1192,Lançamento
-26,CissLive Franquia OAKBerry,64,CISSLive,217,Estoque,1190,Inventário de estoque
-26,CissLive Franquia OAKBerry,64,CISSLive,217,Estoque,1189,Lançamento de estoque
-26,CissLive Franquia OAKBerry,64,CISSLive,217,Estoque,1250,Movimentação Cronológica
-26,CissLive Franquia OAKBerry,64,CISSLive,217,Estoque,1328,Produção de Produtos
-26,CissLive Franquia OAKBerry,64,CISSLive,217,Estoque,1191,Transformação de produtos
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1520,Antecipação
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1397,Calendário Financeiro
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1278,Comissão de Vendedores
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1461,Conciliação Bancária
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1188,Conciliação Manual
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1186,Contas a Pagar
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1185,Contas a receber
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1187,Movimento de Caixa
-26,CissLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1496,Provisionamento Financeiro
-26,CissLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1200,Arquivos Fiscais
-26,CissLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1201,Inutilizar Notas
-26,CissLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1337,Notas de Ajuste
-26,CissLive Franquia OAKBerry,64,CISSLive,230,Início,1295,Indicadores Dashboard
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1173,Agenda de Preços
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1176,Cotação com Concorrentes
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1174,Etiquetas
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1322,Histórico de Custos
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1283,Histórico de Preço
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1172,Manuteção de preços
-26,CissLive Franquia OAKBerry,64,CISSLive,214,Preço,1175,Promoções - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1289,Histórico de Notificações
-26,CissLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1202,Meus Arquivos
-26,CissLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1290,Monitoramento de Integrações
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1116,CISSFly
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1277,Controle de Vasilhame
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1182,Devolução de venda - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1184,Fechamento Fisico
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1236,Meta de Vendas - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1082,NFC-e - Supermercados (por Fte. Cx.) - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1183,Nota origem Cupom - Integração com Software de Terceiros
-26,CissLive Franquia OAKBerry,64,CISSLive,211,Vendas,1292,Plug API - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1216,Análise Operacional
+26,CISSLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1217,Indicadores
+26,CISSLive Franquia OAKBerry,64,CISSLive,226,Análise e Relatórios,1281,Relatório
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1169,Acessos
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1171,Alteração em Lote
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1299,Cadastro KDS
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1167,Cartões
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1462,Contas Bancárias
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1162,Contábil
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1164,Convênio
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1160,Empresa
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1163,Estoque
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1161,Fiscal
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1166,Forma de Pagamento
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1170,Importação
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1165,Operação
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1518,Organização Fornecedor
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1159,Pessoa
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1168,Processos
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1158,Produto
+26,CISSLive Franquia OAKBerry,64,CISSLive,213,Cadastros,1263,Tags
+26,CISSLive Franquia OAKBerry,64,CISSLive,225,Central,1203,Atender Solicitações
+26,CISSLive Franquia OAKBerry,64,CISSLive,225,Central,1204,CEP
+26,CISSLive Franquia OAKBerry,64,CISSLive,209,CISSLive,1488,Alteração Cadastral
+26,CISSLive Franquia OAKBerry,64,CISSLive,209,CISSLive,1083,Retaguarda
+26,CISSLive Franquia OAKBerry,64,CISSLive,224,CISSLive APP,1205,CISSLive APP (Por Dispositivo Móvel)
+26,CISSLive Franquia OAKBerry,64,CISSLive,215,Compra,1178,Compra
+26,CISSLive Franquia OAKBerry,64,CISSLive,215,Compra,1179,Devolução de Compra - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,215,Compra,1180,Pedido de Compra
+26,CISSLive Franquia OAKBerry,64,CISSLive,215,Compra,1177,Radar NFE - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,215,Compra,1284,Sugestão de Compra
+26,CISSLive Franquia OAKBerry,64,CISSLive,220,Configuração,1197,Configuração de Caixa - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,220,Configuração,1198,Configuração de Sistema
+26,CISSLive Franquia OAKBerry,64,CISSLive,220,Configuração,1532,Configuração do Ambiente
+26,CISSLive Franquia OAKBerry,64,CISSLive,220,Configuração,1199,Integração
+26,CISSLive Franquia OAKBerry,64,CISSLive,218,Contábil,1495,Apuração do CMV
+26,CISSLive Franquia OAKBerry,64,CISSLive,218,Contábil,1195,Demonstrativo de Balancete
+26,CISSLive Franquia OAKBerry,64,CISSLive,218,Contábil,1193,Demonstrativo de Resultados(DRE)
+26,CISSLive Franquia OAKBerry,64,CISSLive,218,Contábil,1194,Encerramento de exercicio
+26,CISSLive Franquia OAKBerry,64,CISSLive,218,Contábil,1192,Lançamento
+26,CISSLive Franquia OAKBerry,64,CISSLive,217,Estoque,1190,Inventário de estoque
+26,CISSLive Franquia OAKBerry,64,CISSLive,217,Estoque,1189,Lançamento de estoque
+26,CISSLive Franquia OAKBerry,64,CISSLive,217,Estoque,1250,Movimentação Cronológica
+26,CISSLive Franquia OAKBerry,64,CISSLive,217,Estoque,1328,Produção de Produtos
+26,CISSLive Franquia OAKBerry,64,CISSLive,217,Estoque,1191,Transformação de produtos
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1520,Antecipação
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1397,Calendário Financeiro
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1278,Comissão de Vendedores
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1461,Conciliação Bancária
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1188,Conciliação Manual
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1186,Contas a Pagar
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1185,Contas a receber
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1187,Movimento de Caixa
+26,CISSLive Franquia OAKBerry,64,CISSLive,216,Financeiro,1496,Provisionamento Financeiro
+26,CISSLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1200,Arquivos Fiscais
+26,CISSLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1201,Inutilizar Notas
+26,CISSLive Franquia OAKBerry,64,CISSLive,222,Fiscal,1337,Notas de Ajuste
+26,CISSLive Franquia OAKBerry,64,CISSLive,230,Início,1295,Indicadores Dashboard
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1173,Agenda de Preços
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1176,Cotação com Concorrentes
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1174,Etiquetas
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1322,Histórico de Custos
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1283,Histórico de Preço
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1172,Manuteção de preços
+26,CISSLive Franquia OAKBerry,64,CISSLive,214,Preço,1175,Promoções - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1289,Histórico de Notificações
+26,CISSLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1202,Meus Arquivos
+26,CISSLive Franquia OAKBerry,64,CISSLive,221,Utilitários,1290,Monitoramento de Integrações
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1116,CISSFly
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1277,Controle de Vasilhame
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1182,Devolução de venda - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1184,Fechamento Fisico
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1236,Meta de Vendas - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1082,NFC-e - Supermercados (por Fte. Cx.) - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1183,Nota origem Cupom - Integração com Software de Terceiros
+26,CISSLive Franquia OAKBerry,64,CISSLive,211,Vendas,1292,Plug API - Integração com Software de Terceiros
 25,CISSLive Franquias,64,CISSLive,226,Análise e Relatórios,1216,Análise Operacional
 25,CISSLive Franquias,64,CISSLive,226,Análise e Relatórios,1217,Indicadores
 25,CISSLive Franquias,64,CISSLive,226,Análise e Relatórios,1281,Relatório
@@ -527,6 +527,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 14,MatCon Grande Porte Lucro Real,1,CISSPoder,4,Vendas,1003,Sistema Tintométrico
 14,MatCon Grande Porte Lucro Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
 14,MatCon Grande Porte Lucro Real,1,CISSPoder,4,Vendas,367,Transferência Vendas entre Empresas
+14,MatCon Grande Porte Lucro Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,1088,Cadastro Rápido
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
@@ -593,6 +594,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,4,Vendas,367,Transferência Vendas entre Empresas
 22,MatCon Médio Porte Lucro Real,1,CISSPoder,4,Vendas,1151,Venda Antecipada
+22,MatCon Médio Porte Lucro Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,879,Cenários Fiscais para Tributação de Produtos
@@ -638,6 +640,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,289,Metas de Vendas
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+12,MatCon Pequeno Porte Presumido/Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 11,MatCon Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 11,MatCon Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
 11,MatCon Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,879,Cenários Fiscais para Tributação de Produtos
@@ -675,6 +678,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 11,MatCon Pequeno Porte Simples,1,CISSPoder,4,Vendas,212,Emissão de Boletos Bancários(Por CNPJ) - Integração com Software de Terceiros
 11,MatCon Pequeno Porte Simples,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 11,MatCon Pequeno Porte Simples,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+11,MatCon Pequeno Porte Simples,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 13,Super Grande Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 13,Super Grande Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,1088,Cadastro Rápido
 13,Super Grande Porte Lucro Real,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
@@ -759,6 +763,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 13,Super Grande Porte Lucro Real,1,CISSPoder,4,Vendas,289,Metas de Vendas
 13,Super Grande Porte Lucro Real,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 13,Super Grande Porte Lucro Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+13,Super Grande Porte Lucro Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 10,Super Medio Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 10,Super Medio Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
 10,Super Medio Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,879,Cenários Fiscais para Tributação de Produtos
@@ -809,6 +814,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 10,Super Medio Porte Presumido/Real,1,CISSPoder,4,Vendas,578,CISSPDV - Frente de Caixa
 10,Super Medio Porte Presumido/Real,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 10,Super Medio Porte Presumido/Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+10,Super Medio Porte Presumido/Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,63,Cadastros Gerais,879,Cenários Fiscais para Tributação de Produtos
@@ -853,6 +859,7 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,578,CISSPDV - Frente de Caixa
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 17,Super Pequeno Porte Presumido/Real,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+17,Super Pequeno Porte Presumido/Real,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
 9,Super Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,824,Acessos CISSPoder (Por retaguarda)
 9,Super Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,268,Cadastros / Utilitários / Relatórios / Ajuda
 9,Super Pequeno Porte Simples,1,CISSPoder,63,Cadastros Gerais,879,Cenários Fiscais para Tributação de Produtos
@@ -881,3 +888,4 @@ ID Modelo Proposta,Descr. Modelo Proposta,ID Sistema,Descr. Sistema,ID Módulo,D
 9,Super Pequeno Porte Simples,1,CISSPoder,4,Vendas,578,CISSPDV - Frente de Caixa
 9,Super Pequeno Porte Simples,1,CISSPoder,4,Vendas,366,Notas Fiscais Origem de Cupom
 9,Super Pequeno Porte Simples,1,CISSPoder,4,Vendas,44,"Tele-Vendas, DAV, Pré Vendas, Nota Diversas"
+9,Super Pequeno Porte Simples,1,CISSPoder,52,Outras Funcionalidades,1634,Horas Técnicas
