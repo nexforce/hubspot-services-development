@@ -1,5 +1,18 @@
 const axios = require("axios");
 
+// ---------------------------------------------------------------------------
+// CISS - card de desconto - decisão do aprovador.
+//
+// Contexto: action de custom code do workflow "Desconto - Decisão do
+// aprovador", com gatilho em proposta_aprovada conhecido (reinscrição ligada).
+// Aplica ou reprova, de uma vez, todos os descontos em pending_discounts do
+// deal, registra a decisão em discounts_history e limpa as propriedades da
+// decisão. O token vem da secret DISCOUNT_APP_TOKEN, nunca hardcoded.
+// Contrato da action (inputFields, outputFields, ramos): README.md ao lado.
+// Runtime: Node.js 24. O handler é async sem callback e devolve os outputFields
+// com return; todo await termina antes do return.
+// ---------------------------------------------------------------------------
+
 const BATCH_LIMIT = 100;
 
 const chunk = (items, size) => {
@@ -268,7 +281,15 @@ const buildAllocation = (itens, alvos, propsGravaveis) => {
       if (!plano) continue;
 
       const valorItem = parseFloat(item.properties[rf.valueProp] || 0);
-      if (!(valorItem > 0)) continue;
+      // O item 1634 de um sistema CISSPoder participa da consolidação de horas
+      // mesmo sem valor de treinamento: ele pode ser adicionado à mão, sem
+      // valor, e quando existe é o único que recebe as horas técnicas.
+      const ehHorasTecnicasCispoder =
+        rf.fieldName === "treinamento" &&
+        plano.hoursEdited &&
+        item.properties.nome_do_sistema === SISTEMA_CISPODER &&
+        item.properties.hs_sku === SKU_TREINAMENTO_CISPODER;
+      if (!(valorItem > 0) && !ehHorasTecnicasCispoder) continue;
 
       const temSnapshotProp =
         Boolean(rf.snapshotProp) && propsGravaveis.has(rf.snapshotProp);
@@ -311,28 +332,30 @@ const buildAllocation = (itens, alvos, propsGravaveis) => {
       // Consolidação: por padrão o primeiro item da categoria (ordem
       // devolvida pela API) recebe TODAS as horas e o valor cheio; os demais
       // vão a zero. Exceção: sistema CISSPoder na categoria treinamento
-      // consolida sempre no item de SKU 1634 (CISSPoder: Horas Técnicas),
-      // nunca em um item escolhido pela ordem da API. Ver SISTEMA_CISPODER /
-      // SKU_TREINAMENTO_CISPODER no topo do arquivo.
+      // consolida no item de SKU 1634 (CISSPoder: Horas Técnicas) quando ele
+      // está no deal. Ver SISTEMA_CISPODER / SKU_TREINAMENTO_CISPODER no topo
+      // do arquivo.
       const ehTreinamentoCispoder =
         campo === "treinamento" &&
         participantes[0]?.sistema === SISTEMA_CISPODER;
 
       let indiceAlvo = 0;
       if (ehTreinamentoCispoder) {
-        indiceAlvo = participantes.findIndex(
+        const indice1634 = participantes.findIndex(
           (p) => p.sku === SKU_TREINAMENTO_CISPODER,
         );
-        if (indiceAlvo === -1) {
-          // Sistema CISSPoder sem o item 1634 na composição: não grava a
-          // categoria treinamento deste sistema, mas não falha a decisão dos
-          // demais sistemas pendentes no mesmo deal. Cobre deals lançados
-          // antes desta mudança e qualquer edição manual que tenha removido
-          // o item.
-          console.warn(
-            `[descontoDecisao] sistema CISSPoder sem item ${SKU_TREINAMENTO_CISPODER}: categoria treinamento não gravada (${participantes.length} item(ns) no grupo)`,
+        if (indice1634 === -1) {
+          // O item 1634 é opcional na negociação: obrigatório só nos modelos
+          // de venda CISSPoder, e adicionado à mão como qualquer outro item
+          // nos demais casos (módulos avulsos como CISSFly e KDS também são
+          // nome_do_sistema "1"). Sem ele, consolida no primeiro item, a regra
+          // geral. Pular a categoria fazia a aprovação sair "aprovado" sem
+          // gravar as horas (relato de dezembro/2026, deal 68960792476).
+          console.log(
+            `[descontoDecisao] sistema CISSPoder sem item ${SKU_TREINAMENTO_CISPODER}: treinamento consolidado no primeiro item (${participantes.length} item(ns) no grupo)`,
           );
-          continue;
+        } else {
+          indiceAlvo = indice1634;
         }
       }
 
@@ -786,26 +809,26 @@ const applyAllPendingSystems = async (dealId, pending, hubspotClient) => {
   return { updated: updates.length };
 };
 
-exports.main = async (event, callback) => {
+exports.main = async (event) => {
   const dealId = event.object?.objectId;
   const inputs = event.inputFields || {};
   const decision = normalizarDecisao(inputs.proposta_aprovada);
   const reason = String(inputs.observacoes || "").trim();
 
-  const respond = (payload) =>
-    callback({
-      outputFields: {
-        status: "erro",
-        itens_atualizados: 0,
-        sistemas_processados: 0,
-        pendentes_restantes: 0,
-        novo_amount: "",
-        aprovador: "",
-        motivo: "",
-        erro: "",
-        ...payload,
-      },
-    });
+  // Node.js 24: a action devolve as saídas no retorno do handler, sem callback.
+  const respond = (payload) => ({
+    outputFields: {
+      status: "erro",
+      itens_atualizados: 0,
+      sistemas_processados: 0,
+      pendentes_restantes: 0,
+      novo_amount: "",
+      aprovador: "",
+      motivo: "",
+      erro: "",
+      ...payload,
+    },
+  });
 
   console.log(
     `[descontoDecisao] deal: ${dealId} | decision: ${decision} | reason: ${reason ? "filled" : "empty"}`,
