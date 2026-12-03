@@ -162,13 +162,11 @@ const executar = async (cenario, inputFields) => {
   const { cliente, estado } = montarCliente(cenario);
   clienteAtual.ref = cliente;
   const codigo = carregarCodigo();
-  let saida = null;
-  await codigo.main(
-    { object: { objectId: 31415926535 }, inputFields },
-    (r) => {
-      saida = r;
-    },
-  );
+  // Node.js 24: as saídas vêm no retorno de main, não num callback.
+  const saida = await codigo.main({
+    object: { objectId: 31415926535 },
+    inputFields,
+  });
   return { out: saida?.outputFields || {}, estado };
 };
 
@@ -833,12 +831,10 @@ const main = async () => {
     const erroOriginal = console.error;
     console.error = () => {};
     try {
-      await codigo.main(
-        { object: { objectId: 1 }, inputFields: { proposta_aprovada: "sim", observacoes: "" } },
-        (r) => {
-          saida = r;
-        },
-      );
+      saida = await codigo.main({
+        object: { objectId: 1 },
+        inputFields: { proposta_aprovada: "sim", observacoes: "" },
+      });
     } finally {
       console.log = logOriginal;
       console.error = erroOriginal;

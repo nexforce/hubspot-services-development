@@ -30,6 +30,7 @@ Se algum dia houver Content Hub Enterprise ou um backend Nexforce onde hospedar,
 | Propriedade `observacoes` | Negócio, texto de várias linhas. Carrega o motivo da reprovação |
 | Propriedade `change_deal_stage_discount` | Negócio, caixa de seleção única, `true` aprovado e `false` reprovado. **Tem que existir antes de subir o código**: vai no mesmo PATCH do histórico, e nome inexistente devolve 400 e derruba a decisão inteira |
 | Segredo | `DISCOUNT_APP_TOKEN` |
+| Linguagem da ação | **Node.js 24.x**. O handler é `async (event)` sem `callback` e devolve `{ outputFields }` com `return`. Desde 17/11/2026 a HubSpot não salva alteração em ação Node.js 20, então colar este código exige a ação em Node.js 24 |
 
 O PATCH final **limpa `observacoes`** junto com `proposta_aprovada`.
 Se essa propriedade passar a ser usada para qualquer outra finalidade no negócio, o conteúdo será apagado a cada decisão de desconto.
@@ -89,7 +90,7 @@ Todo valor de `inputFields` chega como **string**.
 
 ## `outputFields`
 
-Declarar exatamente estes oito. Campo de saída ausente quebra a ramificação seguinte, e por isso todo caminho do código chama `callback` com os oito preenchidos.
+Declarar exatamente estes oito. Campo de saída ausente quebra a ramificação seguinte, e por isso todo caminho do código devolve, com `return`, os oito preenchidos.
 
 | Nome | Tipo |
 |---|---|
@@ -291,7 +292,7 @@ Isso é o desenho, não um bug.
 | Execução da ação | 20 s | 7 idas e voltas sequenciais no pior caso, menos de 3 s típicos. `timeout` do axios em 18000, acima de qualquer chamada real e abaixo do teto da ação |
 | Memória | 128 MB | Uma leitura de line items em memória, em blocos de 100 |
 | Saída string | 65.000 caracteres | O maior campo é `erro`, sempre uma linha |
-| Retry automático | Até 3 dias em 429, 5XX ou exceção lançada | O `catch` chama `callback` e **nunca** faz `throw`. Um `throw` aqui liga o retry |
+| Retry automático | Até 3 dias em 429, 5XX ou exceção lançada | O `catch` devolve os `outputFields` com `return` e **nunca** faz `throw`. Um `throw` aqui liga o retry |
 
 A reaplicação, se ela acontecer por retry ou reinscrição, é idempotente por construção: o desconto é sempre calculado contra o snapshot imutável `*_original`, nunca contra o valor líquido vigente.
 

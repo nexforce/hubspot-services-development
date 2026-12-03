@@ -443,13 +443,10 @@ const criarSessao = async (M, lineItems, opts = {}) => {
     );
     crm.decidir("sim");
     await silenciar(() =>
-      workflow.main(
-        {
-          object: { objectId: DEAL_ID },
-          inputFields: { proposta_aprovada: "sim", observacoes: "" },
-        },
-        () => {},
-      ),
+      workflow.main({
+        object: { objectId: DEAL_ID },
+        inputFields: { proposta_aprovada: "sim", observacoes: "" },
+      }),
     );
   }
 };
@@ -1304,13 +1301,10 @@ const main = async () => {
         );
         crm.decidir("sim");
         await silenciar(() =>
-          workflow.main(
-            {
-              object: { objectId: DEAL_ID },
-              inputFields: { proposta_aprovada: "sim", observacoes: "" },
-            },
-            () => {},
-          ),
+          workflow.main({
+            object: { objectId: DEAL_ID },
+            inputFields: { proposta_aprovada: "sim", observacoes: "" },
+          }),
         );
       }
       return crm;
@@ -1343,17 +1337,52 @@ const main = async () => {
         eq(`RN-02 rota ${rota}: item com sku 1634 não é privilegiado fora de CISSPoder`, crm.itens.get("CP-B").horas_treinamento, "0");
       }
 
-      // RN-03: CISSPoder sem o item 1634 no grupo, categoria treinamento não
-      // é gravada em nenhum item.
+      // RN-03: CISSPoder sem o item 1634 no grupo (o item é opcional fora dos
+      // modelos de venda: módulos avulsos como CISSFly e KDS também são
+      // sistema "1"). Consolida no primeiro item, a regra geral. Antes a
+      // categoria era pulada e a aprovação saía "aprovado" sem gravar as
+      // horas (relato de dezembro/2026, deal 68960792476).
       {
         const crm = await rodar(
           tresItensTreinamento("1", ["111", "222", "333"]),
           payloadTreinamento(),
           rota,
         );
-        eq(`RN-03 rota ${rota}: item A mantém horas originais`, crm.itens.get("CP-A").horas_treinamento, "50");
-        eq(`RN-03 rota ${rota}: item B mantém horas originais`, crm.itens.get("CP-B").horas_treinamento, "30");
-        eq(`RN-03 rota ${rota}: item C mantém horas originais`, crm.itens.get("CP-C").horas_treinamento, "20");
+        eq(`RN-03 rota ${rota}: primeiro item recebe as horas`, crm.itens.get("CP-A").horas_treinamento, "150");
+        eq(`RN-03 rota ${rota}: primeiro item recebe o valor`, crm.itens.get("CP-A").valor_treinamento, "1500");
+        eq(`RN-03 rota ${rota}: item B zerado`, crm.itens.get("CP-B").horas_treinamento, "0");
+        eq(`RN-03 rota ${rota}: item C zerado`, crm.itens.get("CP-C").horas_treinamento, "0");
+      }
+
+      // RN-04: item 1634 adicionado à mão sem valor de treinamento. Ele ainda
+      // é o destino da consolidação, mesmo sem participar pelo valor.
+      {
+        const itens = [
+          ...tresItensTreinamento("1", ["111", "222", "333"]),
+          item("CP-1634", 1, { nome_do_sistema: "1", valor_treinamento: "0", horas_treinamento: "0", hs_sku: "1634" }),
+        ];
+        const crm = await rodar(itens, payloadTreinamento(), rota);
+        eq(`RN-04 rota ${rota}: horas no item 1634 sem valor prévio`, crm.itens.get("CP-1634").horas_treinamento, "150");
+        eq(`RN-04 rota ${rota}: valor no item 1634 sem valor prévio`, crm.itens.get("CP-1634").valor_treinamento, "1500");
+        eq(`RN-04 rota ${rota}: item A zerado`, crm.itens.get("CP-A").horas_treinamento, "0");
+        eq(`RN-04 rota ${rota}: item A sem valor`, crm.itens.get("CP-A").valor_treinamento, "0");
+      }
+
+      // RN-05: só o valor/h muda (horas intactas). O 1634 sem valor não entra
+      // na distribuição proporcional, que segue o peso de cada item.
+      {
+        const itens = [
+          ...tresItensTreinamento("1", ["111", "222", "333"]),
+          item("CP-1634", 1, { nome_do_sistema: "1", valor_treinamento: "0", horas_treinamento: "0", hs_sku: "1634" }),
+        ];
+        const crm = await rodar(
+          itens,
+          payloadTreinamento({ treinamentoValorUnitarioNew: 8, treinamentoHorasNew: null }),
+          rota,
+        );
+        eq(`RN-05 rota ${rota}: 1634 sem valor fica sem horas`, crm.itens.get("CP-1634").horas_treinamento, "0");
+        eq(`RN-05 rota ${rota}: item A mantém as horas`, crm.itens.get("CP-A").horas_treinamento, "50");
+        eq(`RN-05 rota ${rota}: item A recebe a parte proporcional`, crm.itens.get("CP-A").valor_treinamento, "400");
       }
     }
 
@@ -1405,23 +1434,18 @@ const main = async () => {
         }),
       );
       crm.decidir("sim");
-      let resultadoCallback;
-      await silenciar(() =>
-        workflow.main(
-          {
-            object: { objectId: DEAL_ID },
-            inputFields: { proposta_aprovada: "sim", observacoes: "" },
-          },
-          (out) => {
-            resultadoCallback = out;
-          },
-        ),
+      // Node.js 24: as saídas vêm no retorno de main, não num callback.
+      const resultado = await silenciar(() =>
+        workflow.main({
+          object: { objectId: DEAL_ID },
+          inputFields: { proposta_aprovada: "sim", observacoes: "" },
+        }),
       );
 
-      eq("CA-05: decisão não entra em erro", resultadoCallback?.outputFields?.status, "aprovado");
-      eq("CA-05: os dois sistemas pendentes são processados", resultadoCallback?.outputFields?.sistemas_processados, 2);
-      eq("CA-05: sistema sem relação é decidido mesmo com CISSPoder bloqueado", crm.itens.get("OUT-1").valor_glt, "800");
-      eq("CA-05: CISSPoder sem o item 1634 segue sem gravação", crm.itens.get("CP-A").horas_treinamento, "50");
+      eq("CA-05: decisão não entra em erro", resultado?.outputFields?.status, "aprovado");
+      eq("CA-05: os dois sistemas pendentes são processados", resultado?.outputFields?.sistemas_processados, 2);
+      eq("CA-05: sistema sem relação é decidido junto com o CISSPoder", crm.itens.get("OUT-1").valor_glt, "800");
+      eq("CA-05: CISSPoder sem o item 1634 consolida no primeiro item", crm.itens.get("CP-A").horas_treinamento, "150");
     }
   }
 
