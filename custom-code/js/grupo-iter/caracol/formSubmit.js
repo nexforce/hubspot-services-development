@@ -8,6 +8,8 @@
 // o CONTATO inscrito no workflow, aplicando as conversões de tipo. A
 // propriedade data_do_ultimo_formsubmit (datetime) recebe o instante da
 // execução do script, em timestamp em milissegundos (UTC).
+// O available_for_mailing do SIG é o aceite de comunicações da Caracol: grava
+// em available_for_mailing e em aceite_receber_comunicacoes_caracol.
 //
 // O contato inscrito no workflow já fornece o record id em event.object.objectId
 // e é atualizado via PATCH na API v3 de contacts. A brand da marca (Caracol) é
@@ -15,6 +17,8 @@
 // sobrescrever BUs já existentes.
 // O token vem de ACTIVE.hubspotToken: secret HUBSPOT_TOKEN_SANDBOX_INTEGRACAO_SIG
 // em sandbox e HUBSPOT_TOKEN_INTEGRACAO_SIG em produção, nunca hardcoded.
+// Runtime: Node.js 24. O handler é async sem callback e devolve os outputFields
+// com return; todo await termina antes do return.
 // ---------------------------------------------------------------------------
 
 // Ambiente da execução. Trocar manualmente para "production" no deploy.
@@ -67,6 +71,7 @@ const FIELD_MAP = [
   { from: "cf_tipo_bilhete", to: "cf_tipo_bilhete", type: "text" },
   { from: "cf_data_visita", to: "cf_data_visita", type: "datetime", timeField: "cf_hora_visita", dateFormat: "MM/DD/YYYY" },
   { from: "available_for_mailing", to: "available_for_mailing", type: "checkbox" },
+  { from: "available_for_mailing", to: "aceite_receber_comunicacoes_caracol", type: "checkbox" },
   { from: "cf_aceite_whatsapp", to: "cf_aceite_whatsapp", type: "ackcheckbox" },
   { from: "cf_aceite_regras", to: "cf_aceite_regras", type: "ackcheckbox" },
   { from: "cf_data_compra", to: "data_do_envio", type: "date", dateFormat: "DD/MM/YYYY" },
@@ -337,17 +342,17 @@ const getContactBusinessUnits = async (contactId, hubspotClient) => {
   return data?.properties?.hs_all_assigned_business_unit_ids || "";
 };
 
-exports.main = async (event, callback) => {
-  const respond = (payload) =>
-    callback({
-      outputFields: {
-        status: "erro",
-        contact_id: "",
-        erro: "",
-        propriedades_gravadas: 0,
-        ...payload,
-      },
-    });
+exports.main = async (event) => {
+  // Node.js 24: a action devolve as saídas no retorno do handler, sem callback.
+  const respond = (payload) => ({
+    outputFields: {
+      status: "erro",
+      contact_id: "",
+      erro: "",
+      propriedades_gravadas: 0,
+      ...payload,
+    },
+  });
 
   // As propriedades recebidas do webhook são expostas como input fields do
   // workflow e chegam em event.inputFields.
