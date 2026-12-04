@@ -23,6 +23,12 @@ const axios = require("axios");
  * - `turma` aceita múltiplas turmas separadas por ";" (OR entre elas), com o mesmo
  *   comportamento dos demais critérios multivalorados. Uma regra pode liberar o
  *   desconto para N turmas sem duplicar registro (2026-11-17).
+ * - `turma_agrupada` é o código do grupo da turma (ex.: RECFSBRA043). O sentido é o mesmo
+ *   de `turma`: o critério de turma é satisfeito por uma turma filha OU pelo grupo, então
+ *   os dois campos somam em OU em vez de exigir os dois. O grupo vem da propriedade
+ *   `turmaagrupada` do registro da turma filha, nunca de um registro "turma mãe": essa
+ *   turma não existe como registro em vários grupos. Valor `FALSE` na origem é tratado
+ *   como vazio, e turma sem grupo não casa com regra de grupo (2026-12-04).
  * - Acumulação é verificada apenas entre descontos do objeto; desconto novo sempre pode
  *   acumular com desconto legado (pendente de validação com o cliente).
  * - `condicao_data_criacao_*` restringe pela data de criação do negócio (`createdate`),
@@ -409,6 +415,7 @@ const DISCOUNT_PROPERTIES = [
   "forma_pagamento",
   "equipe",
   "turma",
+  "turma_agrupada",
   "tag_do_negocio",
   "condicao_parcelas_operador",
   "condicao_parcelas_valor",
@@ -427,6 +434,7 @@ const OPTIONAL_DISCOUNT_PROPERTIES = [
   "condicao_data_criacao_operador",
   "condicao_data_criacao_inicio",
   "condicao_data_criacao_fim",
+  "turma_agrupada",
 ];
 
 function parseNumber(value) {
@@ -563,6 +571,77 @@ function describeDealTags(dealTags) {
   return dealTags.join(";");
 }
 
+/** Critério com "Todas as opções" deixa de restringir (curinga), como nos demais campos. */
+function isWildcard(raw) {
+  return splitValues(raw).some((value) => normalize(value) === TODAS_AS_OPCOES);
+}
+
+/**
+ * `turmaagrupada` chega como "FALSE" em parte dos registros (11% em produção) e às vezes
+ * com espaço. Tratar como vazio evita que uma regra com o texto "FALSE" case com milhares
+ * de turmas sem grupo.
+ */
+function normalizeTurmaAgrupada(value) {
+  const text = String(value === null || value === undefined ? "" : value).trim();
+  if (!text) return null;
+  if (/^(false|nao|não|n\/a|-)$/i.test(text)) return null;
+  return text;
+}
+
+/**
+ * Critério de turma do desconto: uma turma filha OU o grupo satisfaz a regra.
+ * `turma` e `turma_agrupada` somam em OU de propósito: o negócio tem uma turma só, então
+ * exigir as duas seria o mesmo que exigir apenas a filha. Curinga em qualquer um dos dois
+ * desliga o critério inteiro, como nos demais campos.
+ */
+function matchTurma(ruleTurma, ruleTurmaAgrupada, dealTurma, dealTurmaAgrupada) {
+  if (isWildcard(ruleTurma) || isWildcard(ruleTurmaAgrupada)) {
+    return { applies: false, matched: true };
+  }
+  const porTurma = matchMultiValues(ruleTurma, dealTurma);
+  const porGrupo = matchMultiValues(ruleTurmaAgrupada, dealTurmaAgrupada);
+  if (!porTurma.applies && !porGrupo.applies) return { applies: false, matched: true };
+  return {
+    applies: true,
+    matched: (porTurma.applies && porTurma.matched) || (porGrupo.applies && porGrupo.matched),
+  };
+}
+
+/**
+ * Lê a turma agrupada do registro da turma filha (`turmaagrupada`). O objeto Turma não tem
+ * um registro "turma mãe" confiável: dos 25 grupos com mais filhas em produção, só 12
+ * existem como registro próprio. Logo a resolução sai sempre da filha.
+ * Qualquer falha devolve null: o critério de grupo deixa de casar, e os demais critérios
+ * da regra continuam valendo.
+ */
+async function fetchTurmaAgrupada(headers, turmasObjectId, turmaCodigo) {
+  const codigo = String(turmaCodigo || "").trim();
+  if (!codigo || !turmasObjectId) return null;
+  try {
+    const response = await axios({
+      method: "POST",
+      url: `https://api.hubapi.com/crm/v3/objects/${turmasObjectId}/search`,
+      headers,
+      data: {
+        filterGroups: [
+          { filters: [{ propertyName: "nome_da_turma", operator: "EQ", value: codigo }] },
+        ],
+        properties: ["nome_da_turma", "turmaagrupada"],
+        limit: 1,
+      },
+    });
+    const record = (response.data.results || [])[0];
+    if (!record) return null;
+    return normalizeTurmaAgrupada(record.properties?.turmaagrupada);
+  } catch (error) {
+    console.warn(
+      `Não foi possível ler a turma agrupada de ${codigo}:`,
+      error.response?.data?.message || error.message,
+    );
+    return null;
+  }
+}
+
 /**
  * Avalia uma quantidade de parcelas contra um critério (operador, valor, valor2).
  * Retorna `null` quando não há critério (a regra não restringe parcelas).
@@ -659,6 +738,7 @@ function evaluateObjectDiscounts(ctx = {}) {
     equipe = null,
     equipeTime = null,
     turma = null,
+    turmaAgrupada = null,
     formaPagamento = null,
     qtdeParcelas = null,
     referencia = null,
@@ -672,7 +752,7 @@ function evaluateObjectDiscounts(ctx = {}) {
   const eligible = [];
 
   // Diagnóstico: o card exibe este bloco para explicar por que uma regra caiu.
-  trace.push(`contexto: time=[${equipeTime || "sem time"}] unidade=[${unidade || "-"}] nivel=[${nivelDeInteresse || "-"}] modalidade=[${modalidadeDeInteresse || "-"}] forma=[${formaPagamento || "-"}] turma=[${turma || "-"}] criado=[${dataCriacaoISO || "-"}] tags=[${describeDealTags(tagsDoNegocio)}]`);
+  trace.push(`contexto: time=[${equipeTime || "sem time"}] unidade=[${unidade || "-"}] nivel=[${nivelDeInteresse || "-"}] modalidade=[${modalidadeDeInteresse || "-"}] forma=[${formaPagamento || "-"}] turma=[${turma || "-"}] agrupada=[${turmaAgrupada || "-"}] criado=[${dataCriacaoISO || "-"}] tags=[${describeDealTags(tagsDoNegocio)}]`);
 
   for (const rule of rules) {
     const nome = rule.nome_do_desconto || rule.codigo_desconto || "(sem nome)";
@@ -692,21 +772,26 @@ function evaluateObjectDiscounts(ctx = {}) {
     }
 
     const checks = [
-      ["unidade_ensino", matchMultiValues(rule.unidade_ensino, unidade)],
-      ["nivel_interesse", matchMultiValues(rule.nivel_interesse, nivelDeInteresse)],
-      ["modalidade_ensino", matchMultiValues(rule.modalidade_ensino, modalidadeDeInteresse)],
-      ["equipe", matchTeam(rule.equipe, equipeTime)],
-      ["turma", matchMultiValues(rule.turma, turma)],
-      ["forma_pagamento", matchMultiValues(rule.forma_pagamento, formaPagamento)],
-      ["tag_do_negocio", matchDealTag(rule.tag_do_negocio, tagsDoNegocio)],
+      ["unidade_ensino", matchMultiValues(rule.unidade_ensino, unidade), rule.unidade_ensino],
+      ["nivel_interesse", matchMultiValues(rule.nivel_interesse, nivelDeInteresse), rule.nivel_interesse],
+      [
+        "modalidade_ensino",
+        matchMultiValues(rule.modalidade_ensino, modalidadeDeInteresse),
+        rule.modalidade_ensino,
+      ],
+      ["equipe", matchTeam(rule.equipe, equipeTime), rule.equipe],
+      [
+        "turma",
+        matchTurma(rule.turma, rule.turma_agrupada, turma, turmaAgrupada),
+        [rule.turma, rule.turma_agrupada].filter(Boolean).join(" | "),
+      ],
+      ["forma_pagamento", matchMultiValues(rule.forma_pagamento, formaPagamento), rule.forma_pagamento],
+      ["tag_do_negocio", matchDealTag(rule.tag_do_negocio, tagsDoNegocio), rule.tag_do_negocio],
     ];
     const failed = checks.filter(([, result]) => result.applies && !result.matched);
     if (failed.length > 0) {
       const detalhe = failed
-        .map(([field]) => {
-          const ruleValue = field === "equipe" ? rule.equipe : rule[field];
-          return `${field}=[${ruleValue || "-"}]`;
-        })
+        .map(([field, , ruleValue]) => `${field}=[${ruleValue || "-"}]`)
         .join(", ");
       trace.push(`ignorada (${failed.map(([field]) => field).join(", ")}): ${nome} | ${detalhe}`);
       continue;
@@ -789,6 +874,9 @@ exports.parseNumber = parseNumber;
 exports.evaluateInstallments = evaluateInstallments;
 exports.evaluateCreationDate = evaluateCreationDate;
 exports.matchDealTag = matchDealTag;
+exports.matchTurma = matchTurma;
+exports.normalizeTurmaAgrupada = normalizeTurmaAgrupada;
+exports.fetchTurmaAgrupada = fetchTurmaAgrupada;
 exports.toLocalDateOnly = toLocalDateOnly;
 
 /**
@@ -823,6 +911,8 @@ async function fetchAllRules(headers, discountsObjectId, properties) {
  * Parâmetros (via runServerless):
  *  - dealId (obrigatório)
  *  - discountsObjectId: objectTypeId do objeto Descontos no portal atual
+ *  - turmasObjectId: objectTypeId do objeto Turma no portal atual. Necessário apenas quando
+ *    alguma regra usa `turma_agrupada`.
  *  - formaPagamento: valor de `tipopagamento` do negócio (PIX, A_VISTA, PARCELADO, RECORRENTE, BOLETO), enviado pelo card sem tradução
  *  - qtdeParcelas: quantidade de parcelas da condição escolhida (opcional)
  *  - referencia: data de referência YYYY-MM-DD (opcional; padrão hoje UTC)
@@ -832,6 +922,7 @@ exports.main = async (context = {}) => {
   const {
     dealId,
     discountsObjectId,
+    turmasObjectId,
     formaPagamento,
     qtdeParcelas,
     referencia,
@@ -903,6 +994,24 @@ exports.main = async (context = {}) => {
       JSON.stringify({ portalId, hs_tag_ids: dealProps.hs_tag_ids, tags: tagsDoNegocio }),
     );
 
+    // A leitura da turma agrupada custa uma chamada, então só acontece quando alguma regra
+    // ativa usa o critério. Quem não usa o recurso não paga a latência.
+    const usaTurmaAgrupada = rules.some((rule) => splitValues(rule.turma_agrupada).length > 0);
+    const turmaAgrupada = usaTurmaAgrupada
+      ? await fetchTurmaAgrupada(headers, turmasObjectId, dealProps.turma)
+      : null;
+    if (usaTurmaAgrupada) {
+      console.log(
+        "Turma agrupada do negócio:",
+        JSON.stringify({
+          portalId,
+          turmasObjectId: turmasObjectId || null,
+          turma: dealProps.turma || null,
+          turmaAgrupada,
+        }),
+      );
+    }
+
     const result = evaluateObjectDiscounts({
       rules,
       unidade: dealProps.unidade,
@@ -910,6 +1019,7 @@ exports.main = async (context = {}) => {
       modalidadeDeInteresse: dealProps.modalidade_de_interesse,
       equipeTime,
       turma: dealProps.turma,
+      turmaAgrupada,
       formaPagamento: formaPagamento || null,
       qtdeParcelas: parseNumber(qtdeParcelas),
       referencia: referencia || null,

@@ -10,6 +10,8 @@ const {
   getTeamMapForPortal,
   evaluateCreationDate,
   matchDealTag,
+  matchTurma,
+  normalizeTurmaAgrupada,
   toLocalDateOnly,
 } = require("../src/app/functions/evaluateObjectDiscounts");
 
@@ -30,6 +32,7 @@ const baseRule = (overrides = {}) => ({
   forma_pagamento: "",
   equipe: "",
   turma: "",
+  turma_agrupada: "",
   tag_do_negocio: "",
   condicao_parcelas_operador: "",
   condicao_parcelas_valor: "",
@@ -621,6 +624,175 @@ run("matchDealTag compara IDs e ignora espaço", {}, () => {
   assert.deepStrictEqual(matchDealTag("29992415", TAGS_DO_NEGOCIO), { applies: true, matched: true });
   assert.deepStrictEqual(matchDealTag(" 29992415 ", TAGS_DO_NEGOCIO), { applies: true, matched: true });
   assert.deepStrictEqual(matchDealTag("24046677", TAGS_DO_NEGOCIO), { applies: true, matched: false });
+});
+
+// 13. Turma agrupada: a regra aponta o grupo, o negocio traz a turma filha
+run(
+  "regra por turma agrupada casa com turma filha do grupo",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "regra por turma agrupada casa com outra filha do mesmo grupo",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043" })],
+    turma: "RECFSBSB043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "regra por turma agrupada nao casa com grupo diferente",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043" })],
+    turma: "RECAPGYN005",
+    turmaAgrupada: "RECAPBRA005",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "negocio sem turma agrupada nao casa com regra de grupo",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: null,
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "turma especifica continua casando (retrocompatibilidade)",
+  { rules: [baseRule({ turma: "ADM11262M" })], turma: "ADM11262M", turmaAgrupada: "ADMBRA262" },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "turma e grupo na regra somam em OU e casam pela turma",
+  {
+    rules: [baseRule({ turma: "RECFSGYN043", turma_agrupada: "RECAPBRA005" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "turma e grupo na regra somam em OU e casam pelo grupo",
+  {
+    rules: [baseRule({ turma: "RECFSGYN043", turma_agrupada: "RECFSBRA043" })],
+    turma: "RECFSBSB043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "turma e grupo na regra nao casam quando nenhum dos dois bate",
+  {
+    rules: [baseRule({ turma: "RECFSGYN043", turma_agrupada: "RECFSBRA043" })],
+    turma: "REGCAGYN015",
+    turmaAgrupada: "REGCABRA015",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "grupo multivalorado casa pelo segundo valor",
+  {
+    rules: [baseRule({ turma_agrupada: "RECAPBRA005;RECFSBRA043" })],
+    turma: "RECFSBSB043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "grupo casa ignorando caixa e espaco",
+  {
+    rules: [baseRule({ turma_agrupada: " recfsbra043 " })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "curinga no grupo nao restringe",
+  {
+    rules: [baseRule({ turma_agrupada: "Todas as opções" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: null,
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "curinga na turma desliga o criterio mesmo com grupo preenchido",
+  {
+    rules: [baseRule({ turma: "Todas as opções", turma_agrupada: "RECFSBRA043" })],
+    turma: "REGCAGYN015",
+    turmaAgrupada: "REGCABRA015",
+  },
+  (r) => assert.deepStrictEqual(values(r), ["CAT_TESTE"]),
+);
+run(
+  "turma agrupada combina com E com os demais criterios",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043", forma_pagamento: "PIX" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: "RECFSBRA043",
+    formaPagamento: "BOLETO",
+  },
+  (r) => assert.deepStrictEqual(values(r), []),
+);
+run(
+  "trace mostra a turma agrupada do negocio",
+  {
+    rules: [baseRule({ turma_agrupada: "RECFSBRA043" })],
+    turma: "RECFSGYN043",
+    turmaAgrupada: "RECFSBRA043",
+  },
+  (r) => assert.ok(r.trace.some((line) => line.includes("agrupada=[RECFSBRA043]"))),
+);
+run(
+  "trace mostra turma e grupo da regra quando o criterio derruba",
+  {
+    rules: [baseRule({ turma: "RECFSGYN043", turma_agrupada: "RECFSBRA043" })],
+    turma: "REGCAGYN015",
+    turmaAgrupada: "REGCABRA015",
+  },
+  (r) => {
+    const linha = r.trace.find((line) => line.includes("ignorada (turma)"));
+    assert.ok(linha, "trace sem a linha de turma ignorada");
+    assert.ok(linha.includes("RECFSGYN043 | RECFSBRA043"));
+  },
+);
+run("matchTurma soma turma e grupo em OU", {}, () => {
+  assert.deepStrictEqual(matchTurma("", "", "RECFSGYN043", "RECFSBRA043"), {
+    applies: false,
+    matched: true,
+  });
+  assert.deepStrictEqual(matchTurma("RECFSGYN043", "", "RECFSGYN043", "RECFSBRA043"), {
+    applies: true,
+    matched: true,
+  });
+  assert.deepStrictEqual(matchTurma("", "RECFSBRA043", "RECFSBSB043", "RECFSBRA043"), {
+    applies: true,
+    matched: true,
+  });
+  assert.deepStrictEqual(matchTurma("REGCAGYN015", "RECAPBRA005", "RECFSGYN043", "RECFSBRA043"), {
+    applies: true,
+    matched: false,
+  });
+  assert.deepStrictEqual(matchTurma("", "RECFSBRA043", "RECFSGYN043", null), {
+    applies: true,
+    matched: false,
+  });
+});
+run("normalizeTurmaAgrupada trata FALSE e vazio como ausencia de grupo", {}, () => {
+  assert.strictEqual(normalizeTurmaAgrupada("RECFSBRA043"), "RECFSBRA043");
+  assert.strictEqual(normalizeTurmaAgrupada(" RECFSBRA043 "), "RECFSBRA043");
+  assert.strictEqual(normalizeTurmaAgrupada("FALSE"), null);
+  assert.strictEqual(normalizeTurmaAgrupada("false"), null);
+  assert.strictEqual(normalizeTurmaAgrupada(""), null);
+  assert.strictEqual(normalizeTurmaAgrupada(null), null);
+  assert.strictEqual(normalizeTurmaAgrupada(undefined), null);
 });
 
 console.log(`\n${passed} testes do motor de descontos do objeto passaram.`);

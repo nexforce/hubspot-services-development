@@ -659,6 +659,9 @@ const Extension = ({ context, runServerless, sendAlert, actions }) => {
         parameters: {
           dealId: context.crm.objectId,
           discountsObjectId: envConfig.discountsObjectId,
+          // O motor lê a turma agrupada no registro da turma filha; sem o objectTypeId ele
+          // avalia as demais regras e não libera desconto por grupo.
+          turmasObjectId: classObjectId,
           formaPagamento: formaPagamento || null,
           portalId,
         },
