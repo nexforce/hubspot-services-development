@@ -8,7 +8,11 @@ customeraddresszipcode, customeraddresscity, customeraddressstate, providername,
 transactionid, demand, peak, offpeak, tariffmodality, subgroup, duedate (DD/MM/AAAA), readingdays,
 exceededdemand, exceededdemandquantity, hasdebts, transactionnotes, totalcharges, total,
 transactionreliability, transactiontrust, hasinjectedenergy, injected.
-Saídas: hs_execution_state (SUCCESS ou FAIL_CONTINUE) e hs_object_id.
+Saídas (sempre devolvidas, a action nunca termina com exceção):
+- hs_execution_state = SUCCESS e hs_object_id.
+- houve_erro (booleano): true quando a UC não foi atualizada. Usado na ramificação do workflow que
+  notifica o responsável.
+- mensagem_erro (texto): a etapa que falhou e o motivo. Vazio quando não houve erro.
 Secrets usadas: UNIDADE_CONSUMIDORA_TOKEN (atualização da UC no HubSpot).
 Convertido de customEcomUpdateUCByWebhook.js (Node). As conversões seguem as regras do JavaScript
 (valor vazio vira "", Number(), !!+), com três correções: data de vencimento inexistente ou com hora
@@ -17,7 +21,10 @@ não é mais convertida numa data errada, valor da conta que não é número nã
 demand, peak, offpeak, readingdays, exceededdemandquantity, totalcharges, total,
 transactionreliability, injected) não são mais enviados como vazios, só quando o campo realmente
 não vem preenchido.
-Erros: como no Node, qualquer falha devolve hs_execution_state = FAIL_CONTINUE sem relançar o erro.
+Erros: o Node devolvia FAIL_CONTINUE em qualquer falha e não avisava ninguém. Agora a falha é
+informada nas saídas houve_erro e mensagem_erro, para a ramificação do workflow notificar alguém, e a
+action termina com SUCCESS para que essas saídas cheguem à ramificação. Em erro HTTP, mensagem_erro
+traz o status e o começo da resposta do HubSpot, que pode citar o valor recusado de uma propriedade.
 Novas tentativas: a gravação na UC grava sempre os mesmos valores e por isso tenta de novo em 429, 5XX
 e falha de rede, dentro de um orçamento de 18 segundos, abaixo do limite de 20 segundos da action.
 Logs: toda função registra início, fim e erro, com o nome da operação e o tempo gasto, sem a URL
@@ -42,7 +49,7 @@ RETRY_WAIT_SECONDS = 1
 # 429 e 5XX, incluindo os códigos 520 a 524 que o Cloudflare devolve quando a origem falha.
 TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 
-FAIL_OUTPUT = {"outputFields": {"hs_execution_state": "FAIL_CONTINUE"}}
+MAX_ERROR_MESSAGE_LENGTH = 1000
 
 STATE_NAMES = {
     "AC": "Acre", "AL": "Alagoas", "AP": "Amapá", "AM": "Amazonas",
@@ -95,6 +102,17 @@ def describe_no_retry_reason(status_code):
     if 400 <= status_code < 500:
         return "pedido recusado"
     return "o pedido pode ter sido processado"
+
+
+def describe_error(error):
+    # Resumo do erro para o log e a mensagem_erro, sem URL nem token. Para erro HTTP, inclui o status e o
+    # começo da resposta.
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        return f"HTTP {error.response.status_code}: {error.response.text[:300]}"
+    # Erros do requests trazem a URL no texto: só o tipo. Os erros lançados por este script têm texto próprio.
+    if isinstance(error, requests.RequestException) or not str(error):
+        return type(error).__name__
+    return f"{type(error).__name__}: {error}"
 
 
 def send_request(operation, method, url, headers, json_body, read_timeout, retry_status_codes, retry_after_read_failure, deadline):
@@ -308,11 +326,27 @@ def update_uc(object_id, properties, uc_token, deadline):
     log(function_name, f"fim: UC {object_id} atualizada, {elapsed_since(start_time)}")
 
 
+def build_output(object_id, error_message):
+    # Sempre SUCCESS: o erro vai nas saídas houve_erro e mensagem_erro, para a ramificação do workflow
+    # notificar alguém, em vez de interromper a automação.
+    if error_message:
+        error_message = f"UC {object_id or '?'}: {error_message}"
+    return {
+        "outputFields": {
+            "hs_execution_state": "SUCCESS",
+            "hs_object_id": object_id or "",
+            "houve_erro": bool(error_message),
+            "mensagem_erro": error_message[:MAX_ERROR_MESSAGE_LENGTH],
+        }
+    }
+
+
 def main(event):
     function_name = "main"
     start_time = time.monotonic()
     deadline = start_time + TIME_BUDGET_SECONDS
     current_step = "validação das entradas"
+    object_id = None
     log(function_name, "início")
 
     try:
@@ -324,28 +358,18 @@ def main(event):
             missing_inputs.append("secret UNIDADE_CONSUMIDORA_TOKEN")
         if missing_inputs:
             log(function_name, f"fim com erro: faltando {missing_inputs}, UC não atualizada, {elapsed_since(start_time)}")
-            return FAIL_OUTPUT
+            return build_output(object_id, f"Entrada: faltando {missing_inputs}")
 
         current_step = "montagem das propriedades"
         properties = build_uc_properties(input_fields)
 
         current_step = UPDATE_UC_OPERATION
         update_uc(object_id, properties, uc_token, deadline)
-    except requests.HTTPError as error:
-        log(
-            function_name,
-            f"fim com erro: {current_step} respondeu {error.response.status_code}: "
-            f"{error.response.text[:500]}, {elapsed_since(start_time)}",
-        )
-        return FAIL_OUTPUT
     except Exception as error:
-        log(function_name, f"fim com erro em {current_step}: {type(error).__name__}, {elapsed_since(start_time)}")
-        return FAIL_OUTPUT
+        # Rede de segurança: qualquer falha vira mensagem_erro, a automação segue e o erro é notificado.
+        error_message = f"{current_step}: {describe_error(error)}"
+        log(function_name, f"fim com erro: {error_message}, UC não atualizada, {elapsed_since(start_time)}")
+        return build_output(object_id, error_message)
 
     log(function_name, f"fim: UC {object_id} atualizada com os dados da leitura de fatura, {elapsed_since(start_time)}")
-    return {
-        "outputFields": {
-            "hs_execution_state": "SUCCESS",
-            "hs_object_id": object_id,
-        }
-    }
+    return build_output(object_id, "")

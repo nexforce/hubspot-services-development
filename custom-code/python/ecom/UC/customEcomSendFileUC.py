@@ -8,10 +8,10 @@ chega depois pelo webhook, no workflow que roda customEcomUpdateUCByWebhook.py.
 Entradas (input fields): fatura (id do arquivo da fatura no File Manager do HubSpot).
 Saídas: transactionId e functionId (texto); hs_execution_state = FAIL_CONTINUE quando não há fatura ou o
 envio ao extrator falha.
-Secrets usadas: UNIDADE_CONSUMIDORA_TOKEN (leitura do arquivo no HubSpot), IA_ECOM_EXTRACTOR_TOKEN
-(extrator), IA_ECOM_WEBHOOK_URL (URL do gatilho de webhook do workflow que recebe o resultado).
-Convertido de customEcomSendFileUC.js (Node), com quatro mudanças: a URL do webhook saiu do código e virou a
-secret IA_ECOM_WEBHOOK_URL, porque quem tem a URL dispara o workflow; a fatura é enviada da memória, sem
+Secrets usadas: UNIDADE_CONSUMIDORA_TOKEN (leitura do arquivo no HubSpot) e IA_ECOM_EXTRACTOR_TOKEN
+(extrator). A URL do webhook de retorno (gatilho do workflow que recebe o resultado) fica fixa no código,
+em WEBHOOK_URL, como no custom code do portal.
+Convertido de customEcomSendFileUC.js (Node), com três mudanças: a fatura é enviada da memória, sem
 arquivo temporário (o Node não esperava a remoção da pasta temporária e podia deixá-la para trás); o token
 do HubSpot não vai mais no download da URL assinada, que não precisa dele; e resposta do extrator sem
 transaction_id passa a ser tratada como falha (FAIL_CONTINUE), em vez de devolver saídas vazias.
@@ -24,6 +24,7 @@ action.
 Logs: toda função registra início, fim e erro, com o nome da operação e o tempo gasto, sem a URL chamada.
 Nunca registram secrets, tokens nem o conteúdo da fatura ou da resposta do extrator.
 """
+import mimetypes
 import os
 import time
 
@@ -31,6 +32,7 @@ import requests
 
 HUBSPOT_FILES_URL = "https://api.hubapi.com/files/v3/files"
 EXTRACTOR_URL = "https://qyxzg784z9.execute-api.us-east-1.amazonaws.com/prd/v4/energy-account/parse"
+WEBHOOK_URL = "https://api-na1.hubapi.com/automation/v4/webhook-triggers/39941478/n6YG305"
 SIGNED_URL_OPERATION = "HubSpot URL assinada da fatura"
 DOWNLOAD_OPERATION = "HubSpot download da fatura"
 EXTRACTOR_OPERATION = "Extrator IA Ecom envio da fatura"
@@ -180,7 +182,8 @@ def download_invoice(file_id, hubspot_token, deadline):
 def send_invoice_to_extractor(file_name, file_content, extractor_token, webhook_url, deadline):
     function_name = "send_invoice_to_extractor"
     start_time = time.monotonic()
-    log(function_name, f"início: {file_name}")
+    file_content_type = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
+    log(function_name, f"início: {file_name}, tipo {file_content_type}")
     try:
         response = send_request(
             EXTRACTOR_OPERATION,
@@ -192,7 +195,8 @@ def send_invoice_to_extractor(file_name, file_content, extractor_token, webhook_
             deadline=deadline,
             # O extrator espera o token puro, sem o prefixo Bearer, como no Node.
             headers={"authorization": extractor_token},
-            files={"file_field": (file_name, file_content)},
+            # Envia o tipo do arquivo deduzido pela extensão (image/jpeg, application/pdf), como o form-data do Node.
+            files={"file_field": (file_name, file_content, file_content_type)},
             data={
                 "file_name": file_name,
                 "start_workflow": "true",
@@ -233,7 +237,6 @@ def main(event):
     secrets = {
         "UNIDADE_CONSUMIDORA_TOKEN": os.getenv("UNIDADE_CONSUMIDORA_TOKEN"),
         "IA_ECOM_EXTRACTOR_TOKEN": os.getenv("IA_ECOM_EXTRACTOR_TOKEN"),
-        "IA_ECOM_WEBHOOK_URL": os.getenv("IA_ECOM_WEBHOOK_URL"),
     }
     missing_inputs = [] if object_id else ["objectId"]
     missing_inputs += [f"secret {secret_name}" for secret_name, secret_value in secrets.items() if not secret_value]
@@ -262,7 +265,7 @@ def main(event):
             file_name,
             file_content,
             secrets["IA_ECOM_EXTRACTOR_TOKEN"],
-            secrets["IA_ECOM_WEBHOOK_URL"],
+            WEBHOOK_URL,
             deadline,
         )
     except requests.HTTPError as error:
