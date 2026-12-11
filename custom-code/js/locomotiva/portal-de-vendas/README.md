@@ -30,7 +30,7 @@ Fluxo:
 3. Valida todos os dados obrigatórios e os limites de tamanho **antes da primeira escrita**, para não criar nada pela metade.
 4. Para a empresa e depois para o contato: se `id_do_portal_de_vendas` estiver preenchido, consulta esse UUID no portal (`GET /{recurso}/{uuid}`) e o reaproveita, sem criar outro. Se o UUID não existir no portal, termina com erro. Se a propriedade estiver vazia, cria o registro e grava o UUID retornado no HubSpot.
 5. Cria o negócio com os UUIDs do contato e da empresa e grava o UUID do negócio no HubSpot.
-6. Devolve os output fields `status` (`sucesso`, `ignorado` ou `erro`), `uuidNegocioPortal` e `mensagemErro`.
+6. Devolve os output fields `status` (`sucesso` ou `ignorado`), `uuidNegocioPortal` e `mensagemErro` (sempre vazio). Em erro, registra a mensagem no log e termina com falha, então a ação aparece como falha no histórico do workflow, com o motivo.
 
 A busca no portal é feita só pelo UUID guardado em `id_do_portal_de_vendas`: a API não aceita busca pelo `idExterno`. O portal não reconhece duplicidade por nome, e-mail ou CNPJ, então o `id_do_portal_de_vendas` é a proteção contra cadastro duplicado. Se uma criação der certo no portal e o UUID não chegar a ser gravado no HubSpot, o UUID precisa ser preenchido à mão antes de rodar o script de novo.
 
@@ -62,7 +62,7 @@ O bloco `producao` está vazio. Antes de trocar para produção, preencher:
 | Negócio | `contatoId` | `id_do_portal_de_vendas` do contato | obrigatório |
 | Negócio | `empresaId` | `id_do_portal_de_vendas` da empresa | opcional |
 | Negócio | `valor` | `amount` | ponto decimal, duas casas (`1500.00`) |
-| Negócio | `probabilidade` | `hs_forecast_probability` | HubSpot de 0 a 1, portal de 0 a 100 (`0.6` → `60.00`) |
+| Negócio | `probabilidade` | `hs_forecast_probability` | HubSpot de 0 a 1, portal de 0 a 100 como texto com duas casas (`0.5` → `50.00`); o portal só aceita opções fixas (na homologação aparecem 0, 5, 20, 50, 70, 90 e 100), e outro valor é recusado com `INVALID_OPTION` |
 | Negócio | `previsaoFechamento` | `previsao_de_fechamento` | `AAAA-MM-DD` |
 | Negócio | `funilId` | `pipeline` | de-para em `AMBIENTES` |
 | Negócio | `etapaId` | `dealstage` | de-para em `AMBIENTES` |
@@ -73,9 +73,9 @@ O responsável (`responsavelId`) não é enviado: o portal usa um código de ven
 #### Pontos de atenção
 
 - **Associações na criação:** o workflow dispara na criação do negócio. Se o negócio for criado antes de receber o contato (por exemplo, por importação ou API), o script termina com erro de contato ausente. Um atraso curto no workflow antes da ação evita isso.
-- **Etapa que não aceita criação:** o portal só cria negócio em etapa com `permiteCriarNegocio`. Em etapa que não aceita (provavelmente Ganho e Perda), a API recusa e o erro aparece em `mensagemErro`.
+- **Etapa que não aceita criação:** o portal só cria negócio em etapa com `permiteCriarNegocio`. Em etapa que não aceita (provavelmente Ganho e Perda), a API recusa e a ação termina com falha, com o motivo no histórico do workflow.
 - **Telefone:** enviado só com dígitos, com o código do país quando ele estiver no HubSpot (`+55 11 99999-0000` → `5511999990000`). A documentação não define o formato esperado.
-- **Erros do portal:** `mensagemErro` traz o código HTTP, o `error.code`, a mensagem e o `requestId` do portal, que a User Function usa para investigar.
+- **Erros do portal:** a mensagem da falha traz o código HTTP, o `error.code`, a mensagem e o `requestId` do portal, que a User Function usa para investigar.
 
 ## Recebimento de dados do Portal de Vendas (parte 2)
 
