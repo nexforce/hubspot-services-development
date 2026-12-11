@@ -4,7 +4,7 @@ Cliente: ecom | Grupo: UC | Contexto: custom code action de workflow do HubSpot 
 Unidade Consumidora, workflow que inicia a leitura de fatura.
 Fluxo: baixa a fatura do File Manager do HubSpot pelo id do arquivo, envia para o extrator (endpoint v4)
 com start_workflow = "true" e o webhook de retorno, e devolve os ids da execução. O resultado da leitura
-chega depois pelo webhook, no workflow que roda customEcomUpdateUCByWebhook.py.
+chega depois pelo webhook, no workflow 1948161827, que roda 1948161827/customEcomUpdateUCByWebhook.py.
 Entradas (input fields): fatura (id do arquivo da fatura no File Manager do HubSpot).
 Saídas: transactionId e functionId (texto); hs_execution_state = FAIL_CONTINUE quando não há fatura ou o
 envio ao extrator falha.

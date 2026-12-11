@@ -1,8 +1,9 @@
 """
 Script: grava na Unidade Consumidora (UC) os dados lidos da fatura de energia (leitura de fatura).
-Cliente: ecom | Grupo: UC | Contexto: custom code action de workflow do HubSpot (Python, beta), objeto
-Unidade Consumidora (2-28158895, confirmado em 2026-12-10 via GET /crm/v3/schemas no portal:
-"unidades_consumidoras"), workflow que recebe o resultado da leitura de fatura.
+Cliente: ecom | Workflow: 1948161827, "[Python] [03.02. Unidade Consumidora] Recebe dados da leitura da
+fatura => Atualiza UC" (lista de workflows em ../sumario.md).
+Contexto: custom code action de workflow do HubSpot (Python, beta), objeto Unidade Consumidora
+(2-28158895, confirmado em 2026-12-10 via GET /crm/v3/schemas no portal: "unidades_consumidoras").
 Entradas (input fields): customername, customeraddressstreetandnumber, customeraddressdistrict,
 customeraddresszipcode, customeraddresscity, customeraddressstate, providername, providercnpj,
 transactionid, demand, peak, offpeak, tariffmodality, subgroup, duedate (DD/MM/AAAA), readingdays,
