@@ -290,7 +290,10 @@ function formatarValor(valorBruto) {
   return numero.toFixed(2);
 }
 
-// O HubSpot guarda a probabilidade de 0 a 1; o portal recebe de 0 a 100 (0.6 → "60.00").
+// O HubSpot guarda a probabilidade de 0 a 1; o portal recebe de 0 a 100, como texto com
+// duas casas decimais (0.5 → "50.00"). O portal só aceita opções fixas: nos negócios da
+// homologação aparecem 0, 5, 20, 50, 70, 90 e 100. Outro valor (0.6 → "60.00") é recusado
+// com HTTP 422 INVALID_OPTION.
 function formatarProbabilidade(probabilidadeBruta) {
   if (probabilidadeBruta === null || probabilidadeBruta === undefined || probabilidadeBruta === "") return null;
   const numero = Number(probabilidadeBruta);
@@ -436,8 +439,8 @@ exports.main = async (event, callback) => {
     const origem = `Falha em ${etapaAtual}`;
     const mensagemErro = descreverErroHttp(error, origem);
     console.error(`Negócio ${negocioId}: ${mensagemErro}`);
-    return responderAoWorkflow(callback, {
-      outputFields: { status: "erro", uuidNegocioPortal: "", mensagemErro: mensagemErro.slice(0, 500) },
-    });
+    // Lança de novo para o HubSpot marcar a ação como falha, com a mensagem no histórico.
+    // Devolver status "erro" como resultado normal fazia a execução aparecer como sucesso.
+    throw new Error(mensagemErro.slice(0, 500));
   }
 };

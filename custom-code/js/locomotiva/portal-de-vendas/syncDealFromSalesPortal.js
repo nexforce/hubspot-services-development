@@ -1,0 +1,416 @@
+/*
+ Custom code de ação de workflow baseado em contato, cliente Locomotiva.
+ Ação de atualização (4a) da parte 2 da integração (Portal de Vendas → HubSpot). Roda
+ só no ramo "o negócio já existe" de um branch nativo do workflow, depois da ação
+ resolveDealFromSalesPortal.js: atualiza o negócio com os dados do portal e, quando já
+ existirem no HubSpot, também a empresa e o contato associados a ele (o portal é a
+ origem dos dados, e eles podem mudar lá depois da criação). Nunca cria empresa ou
+ contato aqui, nem muda associações: isso é só da ação de criação
+ (createDealFromSalesPortal.js). Amplia a decisão original registrada no entendimento
+ da parte 2 (documento "Locomotiva: entendimento da integração Portal de Vendas →
+ HubSpot"), que previa só o negócio; revisar com o time antes de publicar.
+ Gatilho: ramo "negocioExiste = true" do workflow de contato, depois da ação
+ resolveDealFromSalesPortal.js. Configure nesta ação os input fields negocioId,
+ tituloPortal, valorPortal, probabilidadePortal, previsaoFechamentoPortal,
+ funilIdPortal, etapaIdPortal, responsavelIdPortal, contatoIdPortal e empresaIdPortal,
+ todos mapeados para os output fields de mesmo nome dessa ação anterior.
+ Secrets usadas:
+   HUBSPOT_TOKEN_PORTAL_VENDAS: private app do HubSpot com leitura e escrita de
+     negócios, contatos e empresas (mesma secret da parte 1, createDealOnSalesPortal.js).
+   UF_CONNECT_TOKEN: token de integração do CRM do UF Connect (mesma secret da
+     parte 1), usado para ler os dados atuais da empresa e do contato no portal.
+ Ambiente: troque AMBIENTE_ATIVO para 'producao' só depois de preencher o bloco de
+ produção em AMBIENTES e o mapa de vendedores em MAPA_VENDEDORES.
+ */
+const axios = require("axios");
+
+const AMBIENTE_ATIVO = "homologacao";
+
+/*
+ Mesmo dicionário de createDealOnSalesPortal.js (parte 1), lido no sentido contrário
+ (UUID do portal para ID do HubSpot). Precisa ficar igual nos três scripts desta
+ pasta que o usam: cada um é colado isoladamente no HubSpot, sem import entre eles.
+ */
+const AMBIENTES = {
+  homologacao: {
+    ufConnectBaseUrl: "https://api-homolog.ufconnect.com.br/api/integracoes/crm/v1",
+    pipelines: {
+      // Aquisição de Receita
+      default: {
+        ufFunilId: "5cfe63d1-5ccf-4a69-a6b9-a4bac1bca7c4",
+        etapas: {
+          1376145503: "e162f106-a7c3-45e3-a5ea-332379590c02", // Não contatado
+          1376145504: "01070fec-288c-4943-aeff-ea9e9a458093", // Contatado
+          1290215507: "2a5de2c4-1549-4792-a13c-faf0840801e3", // Reunião agendada
+          1290215508: "5d80669b-e65c-496d-83f3-93a9db06485e", // Reunião concluída
+          1290224744: "bbea4227-cc63-443e-8dfc-d89a7fdd1349", // Oportunidade
+          1290215504: "7c454c6a-1ec1-496c-8de4-bb9afcb4c317", // Negociação
+          contractsent: "a3634189-5d24-476a-9fab-96c9031a71ac", // Fechamento
+          1308387863: "5aab6d37-1822-4184-91af-3189dec73471", // Aprovação do Financeiro
+          closedwon: "1292155d-b25c-45c3-a9bd-f33c7d1d27a8", // Ganho
+          closedlost: "f91157a2-c10a-4ecd-bd49-2a0a5fc11c1e", // Perda
+        },
+      },
+    },
+  },
+  producao: {
+    ufConnectBaseUrl: "",
+    pipelines: {
+      default: {
+        ufFunilId: "",
+        etapas: {},
+      },
+    },
+  },
+};
+
+/*
+ Código de vendedor do Portal de Vendas → ID do owner no HubSpot, por ambiente. Nunca
+ guarda e-mail (decisão registrada no entendimento da parte 2). Gerado cruzando a
+ planilha de vendedores com a API de owners de cada conta em 8/12/2026; vendedor que
+ ganhar owner no HubSpot depois dessa data cai no owner padrão até alguém acrescentar
+ a linha dele aqui.
+ responsavelId vem do portal como texto com zero à esquerda (6 dígitos, ex. "000126").
+ A chave aqui precisa ser esse texto exato, entre aspas: "126" nunca bate com "000126".
+ */
+const MAPA_VENDEDORES = {
+  homologacao: {
+    ownerPadrao: "80323987", // Jorge (ID 80323987)
+    vendedores: {
+      "000126": "106561208", // domínio userfunction.com.br
+    },
+  },
+  producao: {
+    ownerPadrao: "93240718", // João (ID 93240718)
+    // 34 dos 62 vendedores da planilha de produção têm owner ativo na conta; os outros 28 caem no owner padrão.
+    vendedores: {
+      "002443": "88776717",
+      "002444": "88776731",
+      "002445": "88776753",
+      "005602": "88776639",
+      "005604": "88776725",
+      "005605": "88776730",
+      "005607": "88776724",
+      "005610": "88776736",
+      "005611": "88776762",
+      "005612": "88776749",
+      "005613": "88776728",
+      "005614": "88776759",
+      "005616": "88776726",
+      "005618": "88776744",
+      "005620": "88776750",
+      "005621": "88776721",
+      "005623": "88776735",
+      "005624": "88776758",
+      "005628": "88776756",
+      "005629": "88776715",
+      "005633": "88776722",
+      "005635": "88776738",
+      "005636": "88776734",
+      "005638": "88776747",
+      "005646": "88776716",
+      "005648": "88776743",
+      "006396": "88776720",
+      "007121": "88776742",
+      "008270": "88776752",
+      "008272": "88776761",
+      "008300": "88776723",
+      "008363": "103650338",
+      "008405": "93240718",
+      "008785": "103650339",
+    },
+  },
+};
+
+const HUBSPOT_BASE_URL = "https://api.hubapi.com";
+const PROPRIEDADE_ID_PORTAL = "id_do_portal_de_vendas";
+const TIMEOUT_REQUISICAO_MS = 8000;
+
+// Erro de validação de dados: interrompe o fluxo com uma mensagem legível no workflow.
+class ErroDeValidacao extends Error {}
+
+function validarConfiguracaoDoAmbiente() {
+  const ambiente = AMBIENTES[AMBIENTE_ATIVO];
+  const mapaVendedores = MAPA_VENDEDORES[AMBIENTE_ATIVO];
+  if (!ambiente || !mapaVendedores) {
+    throw new ErroDeValidacao(`Ambiente "${AMBIENTE_ATIVO}" não existe em AMBIENTES ou MAPA_VENDEDORES.`);
+  }
+  if (!ambiente.ufConnectBaseUrl) {
+    throw new ErroDeValidacao(`Ambiente "${AMBIENTE_ATIVO}" sem ufConnectBaseUrl preenchida.`);
+  }
+  if (!mapaVendedores.ownerPadrao) {
+    throw new ErroDeValidacao(`Ambiente "${AMBIENTE_ATIVO}" sem ownerPadrao em MAPA_VENDEDORES.`);
+  }
+  return { ambiente, mapaVendedores };
+}
+
+function textoOuVazio(valor) {
+  return typeof valor === "string" ? valor.trim() : "";
+}
+
+function descreverErroHttp(error, origem) {
+  if (error instanceof ErroDeValidacao) return error.message;
+  const status = error.response?.status;
+  const erroDoPortal = error.response?.data?.error;
+  if (erroDoPortal) {
+    const campo = erroDoPortal.details?.campo ? ` (campo ${erroDoPortal.details.campo})` : "";
+    return `${origem} HTTP ${status} ${erroDoPortal.code}: ${erroDoPortal.message}${campo}. requestId ${erroDoPortal.requestId}`;
+  }
+  // Resposta em HTML em vez de JSON: o endereço chamado é um site, não a API.
+  const tipoDaResposta = String(error.response?.headers?.["content-type"] || "");
+  if (tipoDaResposta.includes("text/html")) {
+    return `${origem} HTTP ${status}: o endereço respondeu com uma página HTML, não com a API. Confira ufConnectBaseUrl.`;
+  }
+  const mensagemHubspot = error.response?.data?.message;
+  if (status) return `${origem} HTTP ${status}: ${mensagemHubspot || error.message}`;
+  return `${origem}: ${error.message}`;
+}
+
+function responderAoWorkflow(callback, resultado) {
+  if (typeof callback === "function") callback(resultado);
+  return resultado;
+}
+
+function criarClienteHubspot(token) {
+  return axios.create({
+    baseURL: HUBSPOT_BASE_URL,
+    timeout: TIMEOUT_REQUISICAO_MS,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  });
+}
+
+function criarClientePortal(baseUrl, token) {
+  return axios.create({
+    baseURL: baseUrl,
+    timeout: TIMEOUT_REQUISICAO_MS,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  });
+}
+
+/*
+ Acha o pipeline e a etapa do HubSpot a partir dos UUIDs do portal, varrendo
+ AMBIENTES (mesma lógica inversa em todos os scripts desta pasta que a usam).
+ */
+function resolverPipelineEEtapa(ambiente, funilIdPortal, etapaIdPortal) {
+  for (const [pipelineId, pipeline] of Object.entries(ambiente.pipelines)) {
+    if (pipeline.ufFunilId !== funilIdPortal) continue;
+    for (const [dealstageId, ufEtapaId] of Object.entries(pipeline.etapas)) {
+      if (ufEtapaId === etapaIdPortal) return { pipelineId, dealstageId };
+    }
+  }
+  return null;
+}
+
+// Código vazio ou fora do mapa: usa o owner padrão do ambiente.
+function resolverOwner(mapaVendedores, codigoVendedor) {
+  const codigo = textoOuVazio(String(codigoVendedor ?? ""));
+  const ownerMapeado = codigo ? mapaVendedores.vendedores[codigo] : undefined;
+  return ownerMapeado || mapaVendedores.ownerPadrao;
+}
+
+// Valor monetário do portal ("1500.00") direto para o número que o HubSpot espera.
+function converterValorDoPortal(valorPortal) {
+  const texto = textoOuVazio(String(valorPortal ?? ""));
+  if (!texto) return null;
+  const numero = Number(texto);
+  if (!Number.isFinite(numero)) throw new ErroDeValidacao(`Valor do negócio no portal inválido: "${texto}".`);
+  return String(numero);
+}
+
+// O portal guarda a probabilidade de 0 a 100; o HubSpot espera de 0 a 1 ("60.00" → "0.6").
+function converterProbabilidadeDoPortal(probabilidadePortal) {
+  const texto = textoOuVazio(String(probabilidadePortal ?? ""));
+  if (!texto) return null;
+  const numero = Number(texto);
+  if (!Number.isFinite(numero)) {
+    throw new ErroDeValidacao(`Probabilidade do negócio no portal inválida: "${texto}".`);
+  }
+  return String(numero / 100);
+}
+
+function converterDataDoPortal(previsaoFechamentoPortal) {
+  const texto = textoOuVazio(String(previsaoFechamentoPortal ?? ""));
+  if (!texto) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  throw new ErroDeValidacao(`Previsão de fechamento do portal em formato desconhecido: "${texto}".`);
+}
+
+/*
+ Normaliza telefone do portal para o formato completo que o HubSpot espera: DDI
+ (55, padrão Brasil) + DDD + 9 (celular) + número local. Decisão registrada no
+ entendimento da parte 2: sem DDD no número, não há como recuperá-lo só a partir do
+ telefone (não existe outro campo com DDD ou cidade), então envia como veio do
+ portal, sem tentar completar. Com DDD: adiciona o DDI se faltar, e insere o 9 em
+ número local de 8 dígitos que comece em 6 a 9 (padrão de celular antigo, de antes
+ da nona casa obrigatória); número local começando em 2 a 5 é fixo e fica como está.
+ */
+function normalizarTelefonePortal(telefonePortal) {
+  const bruto = textoOuVazio(telefonePortal);
+  if (!bruto) return "";
+  const digitos = bruto.replace(/\D/g, "");
+
+  let semDdi = digitos;
+  if (digitos.length >= 12 && digitos.startsWith("55")) {
+    semDdi = digitos.slice(2);
+  }
+
+  if (semDdi.length === 8 || semDdi.length === 9) {
+    console.log(`Telefone "${bruto}": sem DDD reconhecível, enviado como veio do portal.`);
+    return bruto;
+  }
+
+  if (semDdi.length === 10) {
+    const ddd = semDdi.slice(0, 2);
+    const local = semDdi.slice(2);
+    if (/^[6-9]/.test(local)) semDdi = `${ddd}9${local}`;
+  }
+
+  if (semDdi.length !== 10 && semDdi.length !== 11) {
+    console.log(`Telefone "${bruto}": formato não reconhecido, enviado como veio do portal.`);
+    return bruto;
+  }
+
+  return `55${semDdi}`;
+}
+
+function montarPropriedadesNegocio(inputFields, ambiente, mapaVendedores) {
+  const titulo = textoOuVazio(inputFields.tituloPortal);
+  if (!titulo) throw new ErroDeValidacao("tituloPortal vazio: o negócio no portal está sem título.");
+
+  const funilIdPortal = textoOuVazio(inputFields.funilIdPortal);
+  const etapaIdPortal = textoOuVazio(inputFields.etapaIdPortal);
+  const pipelineEEtapa = resolverPipelineEEtapa(ambiente, funilIdPortal, etapaIdPortal);
+  if (!pipelineEEtapa) {
+    throw new ErroDeValidacao(
+      `Etapa "${etapaIdPortal}" do funil "${funilIdPortal}" não tem correspondência em AMBIENTES (${AMBIENTE_ATIVO}).`
+    );
+  }
+
+  const propriedades = {
+    dealname: titulo,
+    pipeline: pipelineEEtapa.pipelineId,
+    dealstage: pipelineEEtapa.dealstageId,
+    hubspot_owner_id: resolverOwner(mapaVendedores, inputFields.responsavelIdPortal),
+  };
+  const valor = converterValorDoPortal(inputFields.valorPortal);
+  if (valor !== null) propriedades.amount = valor;
+  const probabilidade = converterProbabilidadeDoPortal(inputFields.probabilidadePortal);
+  if (probabilidade !== null) propriedades.hs_forecast_probability = probabilidade;
+  const previsaoFechamento = converterDataDoPortal(inputFields.previsaoFechamentoPortal);
+  if (previsaoFechamento !== null) propriedades.previsao_de_fechamento = previsaoFechamento;
+
+  return propriedades;
+}
+
+// Único registro do HubSpot com esse UUID do portal, ou null.
+async function buscarPorIdDoPortal(hubspot, tipoDeObjeto, uuidDoPortal) {
+  const resposta = await hubspot.post(`/crm/v3/objects/${tipoDeObjeto}/search`, {
+    filterGroups: [{ filters: [{ propertyName: PROPRIEDADE_ID_PORTAL, operator: "EQ", value: uuidDoPortal }] }],
+    properties: ["hs_object_id"],
+    limit: 1,
+  });
+  const resultados = resposta.data.results || [];
+  return resultados.length > 0 ? String(resultados[0].id) : null;
+}
+
+/*
+ Só atualiza a empresa já ligada a esse UUID no HubSpot; nunca cria (isso é da ação de
+ criação). Sem empresa ligada ainda, pula com um aviso em vez de falhar: o negócio
+ pode ter sido criado antes de a empresa existir por algum outro caminho.
+ */
+async function atualizarEmpresaSeExistir({ hubspot, portal, empresaIdPortal }) {
+  if (!empresaIdPortal) return;
+
+  const empresaId = await buscarPorIdDoPortal(hubspot, "companies", empresaIdPortal);
+  if (!empresaId) {
+    console.log(`Empresa do portal (${empresaIdPortal}): ainda sem registro no HubSpot. Atualização pulada.`);
+    return;
+  }
+
+  const resposta = await portal.get(`/empresas/${empresaIdPortal}`);
+  const empresaPortal = resposta.data?.data || {};
+  const razaoSocial = textoOuVazio(empresaPortal.razaoSocial);
+  if (!razaoSocial) {
+    throw new ErroDeValidacao(`Empresa "${empresaIdPortal}" do portal sem razaoSocial (obrigatória no HubSpot como name).`);
+  }
+  const propriedades = { name: razaoSocial };
+  const nomeFantasia = textoOuVazio(empresaPortal.nomeFantasia);
+  if (nomeFantasia) propriedades.nome_fantasia = nomeFantasia;
+
+  await hubspot.patch(`/crm/v3/objects/companies/${empresaId}`, { properties: propriedades });
+  console.log(`Empresa ${empresaId}: atualizada (portal ${empresaIdPortal}).`);
+}
+
+/*
+ Só atualiza o contato já ligado a esse UUID no HubSpot; nunca cria. O e-mail também é
+ atualizado a partir do portal: um ponto de atenção documentado no README, porque
+ trocar o e-mail de um contato no HubSpot pode ter efeitos colaterais (listas,
+ automações) fora do escopo desta ação.
+ */
+async function atualizarContatoSeExistir({ hubspot, portal, contatoIdPortal, mapaVendedores }) {
+  if (!contatoIdPortal) return;
+
+  const contatoId = await buscarPorIdDoPortal(hubspot, "contacts", contatoIdPortal);
+  if (!contatoId) {
+    console.log(`Contato do portal (${contatoIdPortal}): ainda sem registro no HubSpot. Atualização pulada.`);
+    return;
+  }
+
+  const resposta = await portal.get(`/contatos/${contatoIdPortal}`);
+  const contatoPortal = resposta.data?.data || {};
+  const propriedades = { hubspot_owner_id: resolverOwner(mapaVendedores, contatoPortal.responsavelId) };
+  const nome = textoOuVazio(contatoPortal.nome);
+  if (nome) propriedades.firstname = nome;
+  const telefone = normalizarTelefonePortal(contatoPortal.telefone);
+  if (telefone) propriedades.phone = telefone;
+  const email = textoOuVazio(contatoPortal.email);
+  if (email) propriedades.email = email;
+
+  await hubspot.patch(`/crm/v3/objects/contacts/${contatoId}`, { properties: propriedades });
+  console.log(`Contato ${contatoId}: atualizado (portal ${contatoIdPortal}).`);
+}
+
+exports.main = async (event, callback) => {
+  const inputFields = event.inputFields || {};
+  const negocioId = textoOuVazio(inputFields.negocioId);
+  const empresaIdPortal = textoOuVazio(inputFields.empresaIdPortal);
+  const contatoIdPortal = textoOuVazio(inputFields.contatoIdPortal);
+  let etapaAtual = "configuração";
+
+  try {
+    const { ambiente, mapaVendedores } = validarConfiguracaoDoAmbiente();
+    const hubspotToken = process.env.HUBSPOT_TOKEN_PORTAL_VENDAS;
+    const ufConnectToken = process.env.UF_CONNECT_TOKEN;
+    if (!hubspotToken || !ufConnectToken) {
+      throw new ErroDeValidacao("Secret HUBSPOT_TOKEN_PORTAL_VENDAS ou UF_CONNECT_TOKEN não configurada na ação.");
+    }
+    if (!negocioId) {
+      throw new ErroDeValidacao("negocioId ausente: configure o input field mapeado para resolveDealFromSalesPortal.js.");
+    }
+
+    const hubspot = criarClienteHubspot(hubspotToken);
+    const portal = criarClientePortal(ambiente.ufConnectBaseUrl, ufConnectToken);
+    console.log(`Negócio ${negocioId}: início da atualização (ambiente ${AMBIENTE_ATIVO}).`);
+
+    etapaAtual = "montagem das propriedades do negócio";
+    const propriedades = montarPropriedadesNegocio(inputFields, ambiente, mapaVendedores);
+
+    etapaAtual = "atualização do negócio no HubSpot";
+    await hubspot.patch(`/crm/v3/objects/deals/${negocioId}`, { properties: propriedades });
+
+    etapaAtual = "atualização da empresa no HubSpot";
+    await atualizarEmpresaSeExistir({ hubspot, portal, empresaIdPortal });
+
+    etapaAtual = "atualização do contato no HubSpot";
+    await atualizarContatoSeExistir({ hubspot, portal, contatoIdPortal, mapaVendedores });
+
+    console.log(`Negócio ${negocioId}: atualizado (negócio, empresa e contato quando existentes).`);
+    return responderAoWorkflow(callback, { outputFields: { status: "sucesso", mensagemErro: "" } });
+  } catch (error) {
+    const origem = `Falha em ${etapaAtual}`;
+    const mensagemErro = descreverErroHttp(error, origem);
+    console.error(`Negócio ${negocioId || "(id ausente)"}: ${mensagemErro}`);
+    // Lança de novo para o HubSpot marcar a ação como falha, com a mensagem no histórico.
+    throw new Error(mensagemErro.slice(0, 500));
+  }
+};
