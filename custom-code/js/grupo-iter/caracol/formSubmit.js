@@ -15,6 +15,9 @@
 // e é atualizado via PATCH na API v3 de contacts. A brand da marca (Caracol) é
 // gravada no contato via APPEND da constante ACTIVE.businessUnits.Caracol, sem
 // sobrescrever BUs já existentes.
+// Documento: cf_cpf_passaporte vai para rd_passaporte quando cf_estrangeiro chega
+// como a string "True"; em qualquer outro caso vai para cpf. O cpf de um
+// estrangeiro não é tocado.
 // O token vem de ACTIVE.hubspotToken: secret HUBSPOT_TOKEN_SANDBOX_INTEGRACAO_SIG
 // em sandbox e HUBSPOT_TOKEN_INTEGRACAO_SIG em produção, nunca hardcoded.
 // Runtime: Node.js 24. O handler é async sem callback e devolve os outputFields
@@ -58,7 +61,7 @@ const FIELD_MAP = [
   { from: "cf_sobrenome", to: "lastname", type: "text" },
   { from: "cf_data_de_nascimento", to: "date_of_birth", type: "dateISO" },
   { from: "cf_telefone_contato", to: "phone", type: "phone" },
-  { from: "cf_cpf_passaporte", to: "cpf", type: "text" },
+  { from: "cf_cpf_passaporte", to: "cpf", foreignTo: "rd_passaporte", type: "document" },
   { from: "country", to: "country", type: "text" },
   { from: "cf_estrangeiro", to: "cf_estrangeiro", type: "checkbox" },
   { from: "cf_cep", to: "zip", type: "text" },
@@ -97,11 +100,22 @@ const toBoolean = (valor) => {
   return true;
 };
 
-// Aceite (SIM/NàƒO, Sim/Nao) vira checkbox. Sem valor, não grava nada.
+// Aceite (SIM/NÃO, Sim/Nao) vira checkbox. Sem valor, não grava nada.
 const toAckBoolean = (valor) => {
   if (valor == null || valor === "") return null;
   return toBoolean(valor);
 };
+
+// Estrangeiro só quando cf_estrangeiro chega como a string "True" (sem
+// diferenciar maiúsculas). "False", vazio ou qualquer outro valor conta como
+// brasileiro, para um valor inesperado não desviar o CPF para passaporte.
+const isForeigner = (payload) =>
+  String(payload.cf_estrangeiro ?? "").trim().toLowerCase() === "true";
+
+// Propriedade de destino do documento: foreignTo (rd_passaporte) para
+// estrangeiro, to (cpf) para os demais.
+const resolveDocumentProperty = (field, payload) =>
+  isForeigner(payload) ? field.foreignTo : field.to;
 
 const toNumber = (valor) => {
   if (valor == null || valor === "") return null;
@@ -386,7 +400,16 @@ exports.main = async (event) => {
       field.type === "datetime"
         ? convertDateTime(field, payload[field.from], payload[field.timeField])
         : convert(field, payload[field.from], payload);
-    if (converted != null) properties[field.to] = converted;
+    if (converted == null) continue;
+    if (field.type === "document") {
+      const documentProperty = resolveDocumentProperty(field, payload);
+      properties[documentProperty] = converted;
+      console.log(
+        `[caracolFormSubmit] documento gravado em ${documentProperty} | cf_estrangeiro=${payload.cf_estrangeiro}`,
+      );
+      continue;
+    }
+    properties[field.to] = converted;
   }
   if (!Object.keys(properties).length) {
     throw new Error("Nenhuma propriedade a mapear no payload.");
