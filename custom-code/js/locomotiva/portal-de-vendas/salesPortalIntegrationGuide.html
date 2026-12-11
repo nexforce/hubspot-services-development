@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<!--
+  Documentação da integração HubSpot e Portal de Vendas (UF Connect), cliente Locomotiva.
+  Página estática, sem script, para leitura do time e do cliente. Cada parte tem um diagrama
+  de fluxo em SVG inline, sem dependência externa. Descreve as duas partes da
+  integração: o envio de negócios do HubSpot para o portal (createDealOnSalesPortal.js) e o
+  recebimento de negócios do portal no HubSpot (resolveDealFromSalesPortal.js,
+  syncDealFromSalesPortal.js, createDealFromSalesPortal.js). Fonte: README.md desta pasta e
+  os scripts. Não contém tokens, IDs de usuários nem dados de clientes.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locomotiva: integração HubSpot e Portal de Vendas</title>
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #5b6475;
+    --line: #d9dee7;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --hub: #ff7a59;
+    --hub-soft: #fff1ec;
+    --portal: #2f6fde;
+    --portal-soft: #ebf2ff;
+    --ok: #1f8a5b;
+    --ok-soft: #e8f6ef;
+    --warn: #a86400;
+    --warn-soft: #fff6e5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.55;
+    font-size: 15px;
+  }
+  header {
+    background: var(--ink);
+    color: #fff;
+    padding: 40px 24px 32px;
+  }
+  header .wrap { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 8px; font-size: 28px; }
+  header p { margin: 0; color: #c9d0dc; max-width: 720px; }
+  nav {
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  nav .wrap {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    font-size: 14px;
+  }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  main { max-width: 980px; margin: 0 auto; padding: 8px 24px 64px; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 24px 28px;
+    margin-top: 24px;
+  }
+  h2 { margin: 0 0 12px; font-size: 21px; }
+  h3 { margin: 22px 0 8px; font-size: 16px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  code {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13px;
+    background: #eef1f5;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f0f2f6; font-weight: 600; }
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-right: 6px;
+  }
+  .tag.hub { background: var(--hub-soft); color: #b9432a; }
+  .tag.portal { background: var(--portal-soft); color: var(--portal); }
+  .systems {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 16px;
+    align-items: center;
+    margin: 16px 0 8px;
+  }
+  .system {
+    border-radius: 10px;
+    padding: 16px;
+    text-align: center;
+    font-weight: 600;
+  }
+  .system small { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  .system.hub { background: var(--hub-soft); border: 2px solid var(--hub); }
+  .system.portal { background: var(--portal-soft); border: 2px solid var(--portal); }
+  .arrows { text-align: center; font-size: 13px; color: var(--muted); }
+  .arrows div { margin: 6px 0; white-space: nowrap; }
+  .arrows b { font-size: 18px; color: var(--ink); }
+  .flow { display: flex; flex-direction: column; gap: 0; margin: 12px 0 8px; }
+  .step {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 14px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--line);
+  }
+  .step:last-child { border-bottom: 0; }
+  .num {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .step h4 { margin: 4px 0 4px; font-size: 15px; }
+  .step p { margin: 0; color: var(--muted); }
+  .branch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 12px 0;
+  }
+  .box {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .box h4 { margin: 0 0 6px; font-size: 15px; }
+  .box.ok { background: var(--ok-soft); border-color: #b8e0cb; }
+  .box.portal { background: var(--portal-soft); border-color: #c4d7fa; }
+  .note {
+    background: var(--warn-soft);
+    border-left: 4px solid var(--warn);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin: 12px 0;
+  }
+  .note strong { color: var(--warn); }
+  .muted { color: var(--muted); }
+  figure.diagram { margin: 16px 0 8px; }
+  figure.diagram svg { display: block; width: 100%; height: auto; max-width: 900px; margin: 0 auto; }
+  figure.diagram figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .diagram text { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; font-size: 13px; fill: var(--ink); text-anchor: middle; }
+  .diagram text.lane-hub { font-size: 15px; font-weight: 700; fill: #b9432a; }
+  .diagram text.lane-portal { font-size: 15px; font-weight: 700; fill: var(--portal); }
+  .diagram text.label { font-size: 12px; fill: var(--muted); }
+  .diagram text.left { text-anchor: start; }
+  .diagram text.title { font-weight: 700; }
+  .diagram .lane-hub-bg { fill: #fff8f5; stroke: #ffd3c4; }
+  .diagram .lane-portal-bg { fill: #f4f8ff; stroke: #c4d7fa; }
+  .diagram .node { fill: #fff; stroke: #9aa3b2; stroke-width: 1.5; }
+  .diagram .node-portal { fill: #fff; stroke: var(--portal); stroke-width: 1.5; }
+  .diagram .decision { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.5; }
+  .diagram .start { fill: var(--hub-soft); stroke: var(--hub); stroke-width: 1.5; }
+  .diagram .end-ok { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.5; }
+  .diagram .end-skip { fill: #eef1f5; stroke: #9aa3b2; stroke-width: 1.5; }
+  .diagram .end-error { fill: #fdecec; stroke: #c0392b; stroke-width: 1.5; }
+  .diagram .edge { fill: none; stroke: #5b6475; stroke-width: 1.5; }
+  .diagram .edge-data { fill: none; stroke: var(--portal); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  footer { max-width: 980px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 720px) {
+    .systems, .branch { grid-template-columns: 1fr; }
+    .arrows div { white-space: normal; }
+    section { padding: 20px; }
+  }
+  @media print {
+    body { background: #fff; font-size: 12px; }
+    nav { display: none; }
+    header { background: #fff; color: var(--ink); padding: 0 0 12px; border-bottom: 2px solid var(--ink); }
+    header p { color: var(--muted); }
+    section { border: 0; padding: 12px 0; page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Integração HubSpot e Portal de Vendas</h1>
+    <p>Locomotiva. Como os negócios, contatos e empresas circulam entre o HubSpot e o Portal de Vendas (CRM do UF Connect, mantido pela User Function), o que cada lado envia e recebe, e as regras que a integração aplica.</p>
+  </div>
+</header>
+
+<nav>
+  <div class="wrap">
+    <a href="#visao-geral">Visão geral</a>
+    <a href="#vinculo">Vínculo entre os sistemas</a>
+    <a href="#envio">Envio ao portal</a>
+    <a href="#recebimento">Recebimento no HubSpot</a>
+    <a href="#campos">Campos</a>
+    <a href="#responsaveis">Responsáveis</a>
+    <a href="#erros">Erros e atenção</a>
+    <a href="#pendencias">Pendências</a>
+    <a href="#tecnico">Referência técnica</a>
+  </div>
+</nav>
+
+<main>
+
+<section id="visao-geral">
+  <h2>Visão geral</h2>
+  <p>A integração tem duas partes, uma para cada sentido. As duas rodam dentro de workflows do HubSpot, como ações de código personalizado.</p>
+
+  <div class="systems">
+    <div class="system hub">HubSpot<small>pipeline Aquisição de Receita</small></div>
+    <div class="arrows">
+      <div><b>→</b> Parte 1: negócio criado no HubSpot vai para o portal</div>
+      <div><b>←</b> Parte 2: negócio alterado no portal volta para o HubSpot</div>
+    </div>
+    <div class="system portal">Portal de Vendas<small>CRM do UF Connect</small></div>
+  </div>
+
+  <table>
+    <tr><th>Parte</th><th>Sentido</th><th>Quando roda</th><th>O que faz</th></tr>
+    <tr>
+      <td><span class="tag hub">Parte 1</span></td>
+      <td>HubSpot → Portal</td>
+      <td>Quando um negócio é criado no pipeline Aquisição de Receita</td>
+      <td>Cria no portal a empresa, o contato e o negócio, e grava no HubSpot o identificador de cada um.</td>
+    </tr>
+    <tr>
+      <td><span class="tag portal">Parte 2</span></td>
+      <td>Portal → HubSpot</td>
+      <td>Quando o portal avisa, por webhook, que um negócio mudou</td>
+      <td>Atualiza o negócio que já existe no HubSpot, ou cria o negócio e os registros que faltarem.</td>
+    </tr>
+  </table>
+</section>
+
+<section id="vinculo">
+  <h2>Como os dois sistemas sabem que é o mesmo registro</h2>
+  <p>Cada registro guarda o identificador do outro sistema:</p>
+  <ul>
+    <li><strong>No HubSpot:</strong> a propriedade <code>id_do_portal_de_vendas</code>, presente no negócio, no contato e na empresa, guarda o identificador (UUID) do registro no portal.</li>
+    <li><strong>No portal:</strong> o campo <code>idExterno</code> guarda o ID do registro no HubSpot. É preenchido na criação feita pela parte 1.</li>
+  </ul>
+  <p>A propriedade <code>id_do_portal_de_vendas</code> é a única proteção contra cadastro duplicado. O portal não reconhece duplicidade por nome, e-mail ou CNPJ, e a API dele não permite buscar pelo <code>idExterno</code>. Por isso essa propriedade não deve ser apagada nem editada à mão, a não ser no caso descrito em <a href="#erros">Erros e atenção</a>.</p>
+</section>
+
+<section id="envio">
+  <h2><span class="tag hub">Parte 1</span> Envio de negócios do HubSpot para o portal</h2>
+  <p>Roda em um workflow de negócio, disparado na criação do negócio no pipeline Aquisição de Receita. A integração só <strong>cria</strong> no portal: alterações feitas depois no HubSpot não são enviadas.</p>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 900 880" role="img" aria-labelledby="envio-svg-title envio-svg-desc">
+      <title id="envio-svg-title">Fluxo do envio de negócios do HubSpot para o Portal de Vendas</title>
+      <desc id="envio-svg-desc">O negócio criado no HubSpot passa por duas verificações. Se já tem vínculo com o portal, termina como ignorado. Se falta contato ou dado obrigatório, termina com erro sem criar nada. Senão, o HubSpot envia ao portal a empresa e o contato, grava os identificadores devolvidos, envia o negócio, grava o identificador do negócio e termina com sucesso.</desc>
+      <defs>
+        <marker id="envio-seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker>
+        <marker id="envio-seta-dados" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6fde"/></marker>
+      </defs>
+
+      <rect class="lane-hub-bg" x="10" y="10" width="650" height="860" rx="10"/>
+      <rect class="lane-portal-bg" x="680" y="10" width="210" height="860" rx="10"/>
+      <text class="lane-hub" x="335" y="38">HubSpot</text>
+      <text class="lane-portal" x="785" y="38">Portal de Vendas</text>
+
+      <rect class="start" x="270" y="60" width="260" height="44" rx="22"/>
+      <text x="400" y="78">Negócio criado no pipeline</text>
+      <text x="400" y="95">Aquisição de Receita</text>
+      <line class="edge" x1="400" y1="104" x2="400" y2="128" marker-end="url(#envio-seta)"/>
+
+      <polygon class="decision" points="400,130 550,180 400,230 250,180"/>
+      <text x="400" y="176">O negócio já tem</text>
+      <text x="400" y="193">vínculo com o portal?</text>
+      <line class="edge" x1="250" y1="180" x2="212" y2="180" marker-end="url(#envio-seta)"/>
+      <text class="label" x="231" y="172">Sim</text>
+      <rect class="end-skip" x="30" y="158" width="180" height="44" rx="22"/>
+      <text x="120" y="185">Fim: ignorado</text>
+      <line class="edge" x1="400" y1="230" x2="400" y2="258" marker-end="url(#envio-seta)"/>
+      <text class="label left" x="408" y="249">Não</text>
+
+      <rect class="node" x="260" y="260" width="280" height="52" rx="6"/>
+      <text x="400" y="282">Busca a empresa principal e o</text>
+      <text x="400" y="299">primeiro contato do negócio</text>
+      <line class="edge" x1="400" y1="312" x2="400" y2="338" marker-end="url(#envio-seta)"/>
+
+      <polygon class="decision" points="400,340 550,390 400,440 250,390"/>
+      <text x="400" y="386">Tem contato e todos os</text>
+      <text x="400" y="403">dados obrigatórios?</text>
+      <line class="edge" x1="250" y1="390" x2="212" y2="390" marker-end="url(#envio-seta)"/>
+      <text class="label" x="231" y="382">Não</text>
+      <rect class="end-error" x="30" y="362" width="180" height="56" rx="22"/>
+      <text x="120" y="386">Fim: erro</text>
+      <text x="120" y="403">nada é criado</text>
+      <line class="edge" x1="400" y1="440" x2="400" y2="468" marker-end="url(#envio-seta)"/>
+      <text class="label left" x="408" y="459">Sim</text>
+
+      <rect class="node" x="260" y="470" width="280" height="60" rx="6"/>
+      <text x="400" y="495">Envia ao portal a empresa e o</text>
+      <text x="400" y="512">contato que ainda não têm vínculo</text>
+      <line class="edge-data" x1="540" y1="500" x2="698" y2="500" marker-end="url(#envio-seta-dados)"/>
+      <text class="label" x="619" y="491">nome, telefone, e-mail,</text>
+      <text class="label" x="619" y="519">ID do HubSpot</text>
+      <rect class="node-portal" x="700" y="470" width="170" height="60" rx="6"/>
+      <text x="785" y="495">Cria a empresa</text>
+      <text x="785" y="512">e o contato</text>
+      <polyline class="edge-data" points="785,530 785,585 542,585" marker-end="url(#envio-seta-dados)"/>
+      <text class="label" x="660" y="577">identificador (UUID)</text>
+      <line class="edge" x1="400" y1="530" x2="400" y2="558" marker-end="url(#envio-seta)"/>
+
+      <rect class="node" x="260" y="560" width="280" height="50" rx="6"/>
+      <text x="400" y="581">Grava o identificador em</text>
+      <text x="400" y="598">id_do_portal_de_vendas</text>
+      <line class="edge" x1="400" y1="610" x2="400" y2="638" marker-end="url(#envio-seta)"/>
+
+      <rect class="node" x="260" y="640" width="280" height="50" rx="6"/>
+      <text x="400" y="661">Envia o negócio com contato,</text>
+      <text x="400" y="678">empresa, funil e etapa</text>
+      <line class="edge-data" x1="540" y1="665" x2="698" y2="665" marker-end="url(#envio-seta-dados)"/>
+      <text class="label" x="619" y="656">dados do negócio</text>
+      <rect class="node-portal" x="700" y="640" width="170" height="50" rx="6"/>
+      <text x="785" y="670">Cria o negócio</text>
+      <polyline class="edge-data" points="785,690 785,745 542,745" marker-end="url(#envio-seta-dados)"/>
+      <text class="label" x="660" y="737">identificador (UUID)</text>
+      <line class="edge" x1="400" y1="690" x2="400" y2="718" marker-end="url(#envio-seta)"/>
+
+      <rect class="node" x="260" y="720" width="280" height="50" rx="6"/>
+      <text x="400" y="741">Grava o identificador</text>
+      <text x="400" y="758">no negócio</text>
+      <line class="edge" x1="400" y1="770" x2="400" y2="798" marker-end="url(#envio-seta)"/>
+
+      <rect class="end-ok" x="290" y="800" width="220" height="44" rx="22"/>
+      <text x="400" y="827">Fim: sucesso</text>
+    </svg>
+    <figcaption>Setas pretas: passos dentro do HubSpot. Setas azuis tracejadas: dados trocados com o portal. Empresa ou contato que já têm vínculo são só conferidos no portal, sem criar outro registro.</figcaption>
+  </figure>
+
+  <div class="flow">
+    <div class="step"><div class="num">1</div><div>
+      <h4>Confere se o negócio já foi enviado</h4>
+      <p>Se o negócio já tem <code>id_do_portal_de_vendas</code>, a ação termina como <em>ignorado</em> e não cria nada.</p>
+    </div></div>
+    <div class="step"><div class="num">2</div><div>
+      <h4>Identifica a empresa e o contato do negócio</h4>
+      <p>Usa a empresa principal do negócio (ou a primeira associada) e o primeiro contato associado. O contato é obrigatório, porque o portal não aceita negócio sem contato. A empresa é opcional.</p>
+    </div></div>
+    <div class="step"><div class="num">3</div><div>
+      <h4>Valida tudo antes de escrever</h4>
+      <p>Confere os campos obrigatórios e os limites de tamanho do portal antes da primeira gravação. Se algo estiver errado, nada é criado, para não deixar cadastro pela metade.</p>
+    </div></div>
+    <div class="step"><div class="num">4</div><div>
+      <h4>Garante a empresa e o contato no portal</h4>
+      <p>Para cada um: se o registro já tem <code>id_do_portal_de_vendas</code>, reaproveita o registro do portal. Se não tem, cria no portal e grava o identificador recebido no HubSpot.</p>
+    </div></div>
+    <div class="step"><div class="num">5</div><div>
+      <h4>Cria o negócio no portal</h4>
+      <p>Cria o negócio ligado ao contato e à empresa, no funil e na etapa correspondentes, e grava o identificador do negócio no HubSpot.</p>
+    </div></div>
+    <div class="step"><div class="num">6</div><div>
+      <h4>Devolve o resultado ao workflow</h4>
+      <p>Quando dá certo, a ação informa <code>status</code> (<em>sucesso</em> ou <em>ignorado</em>) e o identificador do negócio no portal. Quando dá errado, a ação aparece como falha no histórico do workflow, com a mensagem do motivo.</p>
+    </div></div>
+  </div>
+
+  <div class="note"><strong>O responsável não é enviado nesta parte.</strong> O portal usa um código de vendedor próprio. A conversão de responsáveis existe só no sentido portal → HubSpot (veja <a href="#responsaveis">Responsáveis</a>).</div>
+</section>
+
+<section id="recebimento">
+  <h2><span class="tag portal">Parte 2</span> Recebimento de negócios do portal no HubSpot</h2>
+  <p>Quando um negócio muda no portal, o portal envia um webhook ao HubSpot com dois dados: o <strong>e-mail do cliente</strong> e o <strong>identificador do negócio</strong> no portal. O webhook dispara um workflow de contato no HubSpot.</p>
+
+  <div class="note"><strong>O contato precisa existir no HubSpot antes do webhook.</strong> O workflow encontra o contato pelo e-mail que vem no webhook. Se não houver contato com esse e-mail, nada é processado.</div>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 900 720" role="img" aria-labelledby="recebimento-svg-title recebimento-svg-desc">
+      <title id="recebimento-svg-title">Fluxo do recebimento de negócios do Portal de Vendas no HubSpot</title>
+      <desc id="recebimento-svg-desc">O portal envia um webhook com o e-mail do cliente e o identificador do negócio. Se não existe contato com esse e-mail no HubSpot, nada é processado. Senão, o HubSpot consulta o negócio no portal sem gravar nada e verifica se o negócio já existe no HubSpot. Se existe, atualiza o negócio e, quando já vinculados, a empresa e o contato. Se não existe, cria a empresa se faltar, completa o contato, cria o negócio e associa os três. Os dois caminhos consultam a empresa e o contato no portal.</desc>
+      <defs>
+        <marker id="receb-seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker>
+        <marker id="receb-seta-dados" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6fde"/></marker>
+      </defs>
+
+      <rect class="lane-hub-bg" x="10" y="10" width="650" height="700" rx="10"/>
+      <rect class="lane-portal-bg" x="680" y="10" width="210" height="700" rx="10"/>
+      <text class="lane-hub" x="335" y="38">HubSpot</text>
+      <text class="lane-portal" x="785" y="38">Portal de Vendas</text>
+
+      <rect class="start" x="700" y="60" width="170" height="50" rx="22"/>
+      <text x="785" y="81">Negócio alterado</text>
+      <text x="785" y="98">no portal</text>
+      <line class="edge-data" x1="700" y1="85" x2="472" y2="85" marker-end="url(#receb-seta-dados)"/>
+      <text class="label" x="586" y="76">webhook: e-mail do</text>
+      <text class="label" x="586" y="103">cliente + uuid_negocio</text>
+
+      <rect class="node" x="190" y="60" width="280" height="50" rx="6"/>
+      <text x="330" y="81">Workflow de contato</text>
+      <text x="330" y="98">recebe o webhook</text>
+      <line class="edge" x1="330" y1="110" x2="330" y2="138" marker-end="url(#receb-seta)"/>
+
+      <polygon class="decision" points="330,140 460,190 330,240 200,190"/>
+      <text x="330" y="186">Existe contato com</text>
+      <text x="330" y="203">esse e-mail?</text>
+      <line class="edge" x1="200" y1="190" x2="167" y2="190" marker-end="url(#receb-seta)"/>
+      <text class="label" x="184" y="182">Não</text>
+      <rect class="end-skip" x="25" y="164" width="140" height="52" rx="22"/>
+      <text x="95" y="186">Fim: nada é</text>
+      <text x="95" y="203">processado</text>
+      <line class="edge" x1="330" y1="240" x2="330" y2="268" marker-end="url(#receb-seta)"/>
+      <text class="label left" x="338" y="259">Sim</text>
+
+      <rect class="node" x="190" y="270" width="280" height="60" rx="6"/>
+      <text x="330" y="295">Consulta o negócio no portal e</text>
+      <text x="330" y="312">no HubSpot, sem gravar nada</text>
+      <line class="edge-data" x1="470" y1="288" x2="698" y2="288" marker-end="url(#receb-seta-dados)"/>
+      <text class="label" x="586" y="280">pede o negócio</text>
+      <rect class="node-portal" x="700" y="270" width="170" height="60" rx="6"/>
+      <text x="785" y="295">Devolve os dados</text>
+      <text x="785" y="312">do negócio</text>
+      <line class="edge-data" x1="700" y1="314" x2="472" y2="314" marker-end="url(#receb-seta-dados)"/>
+      <text class="label" x="586" y="331">título, valor, etapa, responsável</text>
+      <line class="edge" x1="330" y1="330" x2="330" y2="358" marker-end="url(#receb-seta)"/>
+
+      <polygon class="decision" points="330,360 470,410 330,460 190,410"/>
+      <text x="330" y="406">O negócio já existe</text>
+      <text x="330" y="423">no HubSpot?</text>
+      <polyline class="edge" points="190,410 160,410 160,488" marker-end="url(#receb-seta)"/>
+      <text class="label" x="172" y="400">Sim</text>
+      <polyline class="edge" points="470,410 480,410 480,488" marker-end="url(#receb-seta)"/>
+      <text class="label" x="492" y="400">Não</text>
+
+      <rect class="end-ok" x="40" y="490" width="240" height="150" rx="8"/>
+      <text class="title" x="160" y="512">Atualização</text>
+      <text class="left" x="55" y="536">1. Atualiza o negócio</text>
+      <text class="left" x="55" y="556">2. Atualiza a empresa, se já</text>
+      <text class="left" x="71" y="573">estiver vinculada</text>
+      <text class="left" x="55" y="593">3. Atualiza o contato, se já</text>
+      <text class="left" x="71" y="610">estiver vinculado</text>
+      <text class="label" x="160" y="630">não cria nenhum registro</text>
+
+      <rect class="node-portal" x="360" y="490" width="240" height="150" rx="8"/>
+      <text class="title" x="480" y="512">Criação</text>
+      <text class="left" x="375" y="536">1. Cria a empresa, se faltar</text>
+      <text class="left" x="375" y="556">2. Completa o contato inscrito</text>
+      <text class="left" x="375" y="576">3. Cria o negócio já vinculado</text>
+      <text class="left" x="375" y="596">4. Associa negócio, empresa</text>
+      <text class="left" x="391" y="613">e contato</text>
+
+      <rect class="node-portal" x="700" y="500" width="170" height="100" rx="6"/>
+      <text x="785" y="535">Devolve os dados</text>
+      <text x="785" y="552">da empresa e</text>
+      <text x="785" y="569">do contato</text>
+      <line class="edge-data" x1="602" y1="550" x2="698" y2="550" marker-start="url(#receb-seta-dados)" marker-end="url(#receb-seta-dados)"/>
+      <text class="label" x="650" y="541">consulta</text>
+      <polyline class="edge-data" points="160,642 160,670 785,670 785,602" marker-start="url(#receb-seta-dados)" marker-end="url(#receb-seta-dados)"/>
+      <text class="label" x="470" y="662">consulta empresa e contato no portal</text>
+    </svg>
+    <figcaption>Setas pretas: passos dentro do HubSpot. Setas azuis tracejadas: dados trocados com o portal. O desvio entre atualização e criação é um branch do próprio workflow.</figcaption>
+  </figure>
+
+  <h3>Etapas do workflow</h3>
+  <div class="flow">
+    <div class="step"><div class="num">1</div><div>
+      <h4>Webhook recebido</h4>
+      <p>O portal envia o e-mail e o identificador do negócio. O workflow inscreve o contato com esse e-mail.</p>
+    </div></div>
+    <div class="step"><div class="num">2</div><div>
+      <h4>Consulta (só leitura)</h4>
+      <p>A primeira ação confere o identificador, busca os dados atuais do negócio no portal e verifica se o HubSpot já tem um negócio ligado a ele. Ela não grava nada.</p>
+    </div></div>
+    <div class="step"><div class="num">3</div><div>
+      <h4>Decisão: o negócio já existe no HubSpot?</h4>
+      <p>Um desvio (branch) do próprio workflow segue para a atualização ou para a criação.</p>
+    </div></div>
+  </div>
+
+  <div class="branch">
+    <div class="box ok">
+      <h4>Sim: atualização</h4>
+      <ol>
+        <li>Atualiza o negócio: nome, valor, probabilidade, previsão de fechamento, pipeline, etapa e responsável.</li>
+        <li>Se a empresa do negócio já estiver ligada a um registro no HubSpot, atualiza a razão social e o nome fantasia.</li>
+        <li>Se o contato do negócio já estiver ligado a um registro no HubSpot, atualiza o nome, o telefone, o e-mail e o responsável.</li>
+      </ol>
+      <p class="muted">A atualização nunca cria empresa ou contato e não muda associações. Empresa ou contato ainda sem vínculo são pulados, com aviso no histórico.</p>
+    </div>
+    <div class="box portal">
+      <h4>Não: criação</h4>
+      <ol>
+        <li>Empresa: se o negócio do portal tem empresa, procura no HubSpot pelo vínculo. Se não achar, cria a empresa com os dados do portal.</li>
+        <li>Contato: usa o contato inscrito no workflow e completa nele o vínculo com o portal, o nome, o telefone, o e-mail e o responsável.</li>
+        <li>Negócio: cria o negócio já com o vínculo ao portal e o responsável convertido.</li>
+        <li>Associações: liga negócio e empresa (como empresa principal), negócio e contato, e contato e empresa.</li>
+      </ol>
+      <p class="muted">Se o contato inscrito já estiver ligado a outro contato do portal, a ação para com erro, sem criar nada.</p>
+    </div>
+  </div>
+
+  <div class="note"><strong>Sem envio de volta ao portal.</strong> O negócio criado pela parte 2 já nasce com o vínculo ao portal. Quando o workflow da parte 1 dispara para ele, termina como <em>ignorado</em>, e nada é duplicado no portal.</div>
+</section>
+
+<section id="campos">
+  <h2>Correspondência de campos</h2>
+
+  <h3><span class="tag hub">Parte 1</span> HubSpot → Portal</h3>
+  <table>
+    <tr><th>Objeto</th><th>HubSpot</th><th>Portal</th><th>Regra</th></tr>
+    <tr><td>Empresa</td><td>Nome (<code>name</code>)</td><td><code>razaoSocial</code></td><td>obrigatório, até 50 caracteres</td></tr>
+    <tr><td>Empresa</td><td>Nome fantasia (<code>nome_fantasia</code>)</td><td><code>nomeFantasia</code></td><td>até 80 caracteres</td></tr>
+    <tr><td>Contato</td><td>Nome + sobrenome</td><td><code>nome</code></td><td>obrigatório, até 50 caracteres</td></tr>
+    <tr><td>Contato</td><td>Telefone (<code>phone</code>)</td><td><code>telefone</code></td><td>obrigatório, só dígitos, até 15 (<code>+55 11 99999-0000</code> vira <code>5511999990000</code>)</td></tr>
+    <tr><td>Contato</td><td>E-mail (<code>email</code>)</td><td><code>email</code></td><td>obrigatório, até 80 caracteres</td></tr>
+    <tr><td>Negócio</td><td>Nome do negócio (<code>dealname</code>)</td><td><code>titulo</code></td><td>obrigatório, até 50 caracteres</td></tr>
+    <tr><td>Negócio</td><td>Valor (<code>amount</code>)</td><td><code>valor</code></td><td>duas casas decimais (<code>1500.00</code>)</td></tr>
+    <tr><td>Negócio</td><td>Probabilidade (<code>hs_forecast_probability</code>)</td><td><code>probabilidade</code></td><td>HubSpot de 0 a 1, portal de 0 a 100 com duas casas (<code>0.5</code> vira <code>50.00</code>); o portal só aceita 0, 5, 20, 50, 70, 90 e 100</td></tr>
+    <tr><td>Negócio</td><td>Previsão de fechamento (<code>previsao_de_fechamento</code>)</td><td><code>previsaoFechamento</code></td><td>data <code>AAAA-MM-DD</code></td></tr>
+    <tr><td>Negócio</td><td>Pipeline e etapa</td><td><code>funilId</code> e <code>etapaId</code></td><td>tabela de etapas abaixo</td></tr>
+    <tr><td>Todos</td><td>ID do registro (<code>hs_object_id</code>)</td><td><code>idExterno</code></td><td>só na criação</td></tr>
+  </table>
+
+  <h3><span class="tag portal">Parte 2</span> Portal → HubSpot</h3>
+  <table>
+    <tr><th>Objeto</th><th>Portal</th><th>HubSpot</th><th>Regra</th></tr>
+    <tr><td>Negócio</td><td><code>titulo</code></td><td>Nome do negócio</td><td>obrigatório</td></tr>
+    <tr><td>Negócio</td><td><code>valor</code></td><td>Valor</td><td><code>1500.00</code> vira o número 1500</td></tr>
+    <tr><td>Negócio</td><td><code>probabilidade</code></td><td>Probabilidade</td><td><code>60.00</code> vira <code>0.6</code></td></tr>
+    <tr><td>Negócio</td><td><code>previsaoFechamento</code></td><td>Previsão de fechamento</td><td>data <code>AAAA-MM-DD</code>; outro formato gera erro</td></tr>
+    <tr><td>Negócio</td><td><code>funilId</code> e <code>etapaId</code></td><td>Pipeline e etapa</td><td>tabela de etapas abaixo</td></tr>
+    <tr><td>Negócio e contato</td><td><code>responsavelId</code></td><td>Proprietário</td><td>veja <a href="#responsaveis">Responsáveis</a></td></tr>
+    <tr><td>Contato</td><td><code>nome</code></td><td>Nome (<code>firstname</code>)</td><td>o nome completo fica no campo Nome</td></tr>
+    <tr><td>Contato</td><td><code>telefone</code></td><td>Telefone</td><td>regra de telefone abaixo</td></tr>
+    <tr><td>Contato</td><td><code>email</code></td><td>E-mail</td><td></td></tr>
+    <tr><td>Empresa</td><td><code>razaoSocial</code></td><td>Nome da empresa</td><td>obrigatório</td></tr>
+    <tr><td>Empresa</td><td><code>nomeFantasia</code></td><td>Nome fantasia</td><td></td></tr>
+    <tr><td>Todos</td><td><code>id</code></td><td><code>id_do_portal_de_vendas</code></td><td>gravado na criação</td></tr>
+  </table>
+  <p class="muted">Campos do negócio no portal que não vêm para o HubSpot: situação, data e hora de criação, detalhe e motivo da perda, ordem. Ganho e perda chegam pela etapa.</p>
+
+  <h3>Etapas do pipeline Aquisição de Receita</h3>
+  <p>As etapas são as mesmas nos dois sistemas e a correspondência vale nos dois sentidos:</p>
+  <table>
+    <tr><th>#</th><th>Etapa</th></tr>
+    <tr><td>1</td><td>Não contatado</td></tr>
+    <tr><td>2</td><td>Contatado</td></tr>
+    <tr><td>3</td><td>Reunião agendada</td></tr>
+    <tr><td>4</td><td>Reunião concluída</td></tr>
+    <tr><td>5</td><td>Oportunidade</td></tr>
+    <tr><td>6</td><td>Negociação</td></tr>
+    <tr><td>7</td><td>Fechamento</td></tr>
+    <tr><td>8</td><td>Aprovação do Financeiro</td></tr>
+    <tr><td>9</td><td>Ganho</td></tr>
+    <tr><td>10</td><td>Perda</td></tr>
+  </table>
+  <p>Uma etapa do portal sem correspondência no HubSpot interrompe a integração com erro, sem criar nem atualizar nada.</p>
+
+  <h3>Telefone recebido do portal</h3>
+  <ul>
+    <li><strong>Com DDD:</strong> acrescenta o código do país (55) se faltar. Se o número local tem 8 dígitos e começa com 6, 7, 8 ou 9 (celular no formato antigo), insere o 9 na frente. Número que começa com 2 a 5 é fixo e fica como está.</li>
+    <li><strong>Sem DDD</strong> (exemplo: <code>5555-5555</code>): é gravado como veio do portal, porque não há outro dado de onde tirar o DDD.</li>
+  </ul>
+  <p class="muted">A regra do 9 segue a numeração telefônica brasileira. A Locomotiva não confirmou se há exceções na base dela.</p>
+</section>
+
+<section id="responsaveis">
+  <h2>Responsáveis (proprietários)</h2>
+  <p>O portal identifica o vendedor por um código de 6 dígitos com zeros à esquerda (exemplo: <code>000126</code>). A integração converte esse código no proprietário correspondente do HubSpot, no negócio e no contato. A empresa não recebe proprietário.</p>
+  <ul>
+    <li>A tabela de conversão foi montada em 08/12/2026, cruzando a planilha de vendedores da Locomotiva com os usuários ativos do HubSpot.</li>
+    <li>Em produção, 34 dos 62 vendedores da planilha estão na tabela. Os outros 28 não tinham usuário ativo no HubSpot nessa data.</li>
+    <li>Código vazio ou fora da tabela recebe o <strong>proprietário padrão</strong> definido para a conta.</li>
+  </ul>
+  <div class="note"><strong>Vendedor novo no HubSpot não entra sozinho na tabela.</strong> Quem ganhar usuário no HubSpot depois de 08/12/2026 continua caindo no proprietário padrão até a tabela ser atualizada. Avise o time de implantação quando isso acontecer.</div>
+</section>
+
+<section id="erros">
+  <h2>Erros e pontos de atenção</h2>
+
+  <h3>Onde ver um erro</h3>
+  <p>Toda falha fica registrada no histórico do workflow, na ação que falhou, com o motivo em texto. Em erro vindo do portal, a mensagem traz o código HTTP, o código e a descrição do erro e o <code>requestId</code> do portal. A User Function usa o <code>requestId</code> para investigar.</p>
+
+  <h3>Situações conhecidas</h3>
+  <table>
+    <tr><th>Situação</th><th>O que acontece</th><th>O que fazer</th></tr>
+    <tr>
+      <td>Negócio criado no HubSpot antes de ter contato associado (por importação ou API)</td>
+      <td>Parte 1 para com erro de contato ausente.</td>
+      <td>Manter um atraso curto no workflow antes da ação, para as associações chegarem.</td>
+    </tr>
+    <tr>
+      <td>Negócio criado no HubSpot em etapa que o portal não aceita na criação (provavelmente Ganho e Perda)</td>
+      <td>O portal recusa e o motivo aparece na mensagem de erro.</td>
+      <td>Criar o negócio em uma etapa aberta.</td>
+    </tr>
+    <tr>
+      <td>Probabilidade fora das opções do portal (por exemplo, 60%)</td>
+      <td>O portal recusa o negócio com a mensagem "Opção inválida para probabilidade". A empresa e o contato já criados ficam vinculados.</td>
+      <td>Usar 0, 5, 20, 50, 70, 90 ou 100% no HubSpot e reinscrever o negócio no workflow. A empresa e o contato são reaproveitados.</td>
+    </tr>
+    <tr>
+      <td>O portal criou o registro, mas o identificador não chegou a ser gravado no HubSpot</td>
+      <td>Rodar de novo criaria um registro duplicado no portal.</td>
+      <td>Preencher <code>id_do_portal_de_vendas</code> à mão com o identificador do portal antes de rodar de novo.</td>
+    </tr>
+    <tr>
+      <td>Webhook com e-mail que não existe no HubSpot</td>
+      <td>Nenhum contato é inscrito e nada é processado.</td>
+      <td>Garantir que o contato exista no HubSpot com o mesmo e-mail do portal.</td>
+    </tr>
+    <tr>
+      <td>Contato do HubSpot já ligado a outro contato do portal</td>
+      <td>A criação da parte 2 para com erro.</td>
+      <td>Conferir qual dos dois cadastros está certo antes de rodar de novo.</td>
+    </tr>
+    <tr>
+      <td>Etapa do portal sem correspondência no HubSpot</td>
+      <td>A parte 2 para com erro, sem gravar nada.</td>
+      <td>Avisar o time de implantação para incluir a etapa.</td>
+    </tr>
+  </table>
+
+  <div class="note"><strong>O e-mail do contato é sobrescrito pela atualização.</strong> Quando o e-mail muda no portal, a parte 2 troca o e-mail do contato no HubSpot. Isso pode tirar o contato de listas ou mudar o comportamento de outras automações que usam o e-mail.</div>
+</section>
+
+<section id="pendencias">
+  <h2>Pendências para entrar em produção</h2>
+  <p>Hoje a integração está configurada para o ambiente de homologação (conta de teste do HubSpot e homologação do portal). Para ligar em produção, faltam:</p>
+  <ol>
+    <li><strong>Endereço da API de produção do portal:</strong> a User Function ainda não informou.</li>
+    <li><strong>Identificadores de produção:</strong> o funil Aquisição de Receita e as etapas no portal de produção, e os IDs das etapas na conta de produção do HubSpot.</li>
+    <li><strong>Token de integração de produção:</strong> criado pelo administrador do portal em Tokens → Tokens CRM → Novo token CRM. O token define a empresa e a filial do portal que a integração usa.</li>
+    <li><strong>Plano do HubSpot:</strong> o gatilho por webhook exige HubSpot Professional ou Enterprise. Ainda não conferido para a conta da Locomotiva.</li>
+    <li><strong>Configuração do webhook no portal:</strong> enviar em JSON, com o e-mail do cliente e o identificador do negócio, para o endereço do gatilho do workflow da parte 2.</li>
+    <li><strong>Filtro no workflow da parte 1:</strong> só inscrever negócio com <code>id_do_portal_de_vendas</code> vazio. É uma proteção extra contra envio em duplicidade.</li>
+  </ol>
+  <p class="muted">A integração se recusa a rodar se os dados do ambiente ativo estiverem incompletos, então uma troca para produção pela metade gera erro em vez de gravar dados errados.</p>
+</section>
+
+<section id="tecnico">
+  <h2>Referência técnica</h2>
+  <p>Para quem for manter a integração. Os scripts ficam na mesma pasta desta página, no repositório da Nexforce Services, e são colados nas ações de código personalizado dos workflows.</p>
+  <table>
+    <tr><th>Parte</th><th>Workflow</th><th>Ação</th><th>Papel</th></tr>
+    <tr><td>1</td><td>Negócio, na criação</td><td><code>createDealOnSalesPortal.js</code></td><td>Cria empresa, contato e negócio no portal.</td></tr>
+    <tr><td>2</td><td>Contato, gatilho "When a webhook is received"</td><td><code>resolveDealFromSalesPortal.js</code></td><td>Consulta o portal e o HubSpot e decide o caminho. Não grava.</td></tr>
+    <tr><td>2</td><td>Mesmo workflow, desvio "existe"</td><td><code>syncDealFromSalesPortal.js</code></td><td>Atualiza negócio, empresa e contato já vinculados.</td></tr>
+    <tr><td>2</td><td>Mesmo workflow, desvio "não existe"</td><td><code>createDealFromSalesPortal.js</code></td><td>Cria empresa e negócio, completa o contato e associa tudo.</td></tr>
+  </table>
+  <ul>
+    <li><strong>Autenticação:</strong> o portal recebe o token de integração no cabeçalho <code>Authorization: Bearer</code>. No HubSpot, as ações usam um aplicativo privado com leitura e escrita de negócios, contatos e empresas. Os dois tokens ficam guardados como segredos do HubSpot, nunca no código.</li>
+    <li><strong>Sem duplicidade no portal:</strong> cada criação na parte 1 leva uma chave de idempotência (<code>Idempotency-Key</code>), e o vínculo <code>id_do_portal_de_vendas</code> impede uma segunda criação.</li>
+    <li><strong>Configuração repetida:</strong> cada script é colado sozinho no HubSpot, sem compartilhar código com os outros. A tabela de etapas e a tabela de responsáveis estão repetidas em mais de um script e precisam ser alteradas em todos ao mesmo tempo.</li>
+    <li><strong>Documentação da API do portal:</strong> fornecida pela User Function, na área de documentação do CRM do UF Connect.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  Locomotiva · Integração HubSpot e Portal de Vendas · Documento mantido pela Nexforce Services · Atualizado em 11/12/2026
+</footer>
+
+</body>
+</html>
