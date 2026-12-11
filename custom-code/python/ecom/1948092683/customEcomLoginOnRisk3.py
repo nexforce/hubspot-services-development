@@ -1,7 +1,10 @@
 """
 Script: login na API do Risk3 (análise de risco e crédito).
-Cliente: ecom | Integração: risk3 | Contexto: custom code action de workflow do HubSpot (Python, beta).
-Gera o token de autenticação usado pelos demais scripts de análise do Risk3 (UC e Parceiro).
+Cliente: ecom | Integração: risk3 | Workflow: 1948092683, "[Python] [06. Unidade consumidora] Analise de
+Crédito = Conhecida → Alterar Status para Aguardando Retorno Análise Express Light / PF" (lista de
+workflows em ../sumario.md).
+Contexto: custom code action de workflow do HubSpot (Python, beta).
+Gera o token de autenticação usado por customEcomSendAnalisysUC.py, a action seguinte do mesmo workflow.
 Saída: risk3_token (texto).
 Secrets usadas: RISK_USER, RISK_PASSWORD.
 Convertido de customEcomLoginOnRisk3.js (Node).

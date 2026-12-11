@@ -1,8 +1,11 @@
 """
 Script: envia uma nova análise ao Risk3 (CPF ou CNPJ) e grava o identificador da análise na
 Unidade Consumidora (UC).
-Cliente: ecom | Integração: risk3 | Contexto: custom code action de workflow do HubSpot (Python, beta),
-objeto Unidade Consumidora (2-28158895). Roda depois de customEcomLoginOnRisk3.py, no mesmo workflow.
+Cliente: ecom | Integração: risk3 | Workflow: 1948092683, "[Python] [06. Unidade consumidora] Analise de
+Crédito = Conhecida → Alterar Status para Aguardando Retorno Análise Express Light / PF" (lista de
+workflows em ../sumario.md).
+Contexto: custom code action de workflow do HubSpot (Python, beta), objeto Unidade Consumidora
+(2-28158895). Roda depois de customEcomLoginOnRisk3.py, no mesmo workflow.
 Entradas (input fields): risk3_token (saída de customEcomLoginOnRisk3.py) e cnpj (CPF ou CNPJ, com ou
 sem pontuação; é enviado à Risk3 como veio). Aceita o CNPJ alfanumérico, emitido pela Receita a partir
 de julho de 2026; a versão Node descartava as letras e recusava esse CNPJ.
