@@ -11,6 +11,10 @@ Saídas (sempre devolvidas; cadastre na action com estes tipos):
 - houve_erro (booleano): true quando não há Lead associado ou alguma etapa falhou. Usado na ramificação
   que notifica o responsável.
 - mensagem_erro (texto): o negócio, a etapa que falhou e o motivo. Vazio sem erro.
+- erro_de_dados (booleano): true quando o erro é algo que o vendedor corrige no negócio, e o workflow abre
+  tarefa para ele. Aqui, o único caso é o negócio sem Lead associado. Qualquer outro erro (HubSpot fora,
+  acesso negado, secret faltando, resposta inesperada, falha não prevista) é técnico: false, e o workflow
+  avisa o TI. Técnico é o padrão: só vira erro de dados o que o código levanta como DataError.
 Secret usada: UNIDADE_CONSUMIDORA_TOKEN.
 Convertido do custom code Node do portal, com três mudanças: o log não imprime mais o registro inteiro do
 Lead, só o id dele; com mais de um Lead associado, o log registra quantos são e qual foi usado (o Node
@@ -41,6 +45,12 @@ RETRY_WAIT_SECONDS = 2
 # 429 e 5XX, incluindo os códigos 520 a 524 que o Cloudflare devolve quando a origem falha.
 TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 MAX_ERROR_MESSAGE_LENGTH = 1000
+
+
+class DataError(ValueError):
+    # Erro que o vendedor corrige no negócio. Só as checagens de regra de negócio levantam este tipo;
+    # qualquer outra exceção é tratada como erro técnico.
+    pass
 
 
 def log(function_name, message):
@@ -163,7 +173,7 @@ def get_associated_lead_id(deal_id, hubspot_token, deadline):
     results = response.json().get("results") or []
     if not results:
         log(function_name, f"fim com erro: negócio {deal_id} sem Lead associado, {elapsed_since(start_time)}")
-        raise ValueError("Negócio sem Lead associado.")
+        raise DataError("Negócio sem Lead associado.")
     lead_id = str(results[0].get("toObjectId") or "")
     if not lead_id:
         raise ValueError("Associação com o Lead veio sem toObjectId.")
@@ -189,9 +199,9 @@ def get_lead_discount(lead_id, hubspot_token, deadline):
     return discount
 
 
-def build_output(deal_id, discount, error_message):
-    # Sempre SUCCESS: o erro vai nas saídas houve_erro e mensagem_erro, para a ramificação do workflow
-    # notificar alguém, em vez de interromper a automação.
+def build_output(deal_id, discount, error_message, is_data_error=False):
+    # Sempre SUCCESS: o erro vai nas saídas houve_erro, mensagem_erro e erro_de_dados, para a ramificação do
+    # workflow decidir quem avisar (vendedor ou TI), em vez de interromper a automação.
     if error_message:
         error_message = f"Negócio {deal_id or '?'}: {error_message}"
     return {
@@ -200,6 +210,7 @@ def build_output(deal_id, discount, error_message):
             "discount": discount,
             "houve_erro": bool(error_message),
             "mensagem_erro": error_message[:MAX_ERROR_MESSAGE_LENGTH],
+            "erro_de_dados": bool(error_message) and is_data_error,
         }
     }
 
@@ -229,9 +240,12 @@ def main(event):
         discount = get_lead_discount(lead_id, hubspot_token, deadline)
     except Exception as error:
         # Rede de segurança: qualquer falha vira mensagem_erro, a automação segue e o erro é notificado.
+        # O tipo do erro decide quem é avisado: DataError vai para o vendedor, todo o resto para o TI.
+        is_data_error = isinstance(error, DataError)
+        error_kind = "erro de dados" if is_data_error else "erro técnico"
         error_message = f"{current_step}: {describe_error(error)}"
-        log(function_name, f"fim com erro: {error_message}, {elapsed_since(start_time)}")
-        return build_output(deal_id, "", error_message)
+        log(function_name, f"fim com {error_kind}: {error_message}, {elapsed_since(start_time)}")
+        return build_output(deal_id, "", error_message, is_data_error)
 
     log(function_name, f"fim: desconto lido do Lead {lead_id}, {elapsed_since(start_time)}")
     return build_output(deal_id, discount, "")
