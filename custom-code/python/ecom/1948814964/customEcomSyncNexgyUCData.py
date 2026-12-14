@@ -1,4 +1,19 @@
 """
+PENDÊNCIAS COM A NEXGY (levantadas em 2026-12-14; este script não funciona por completo até resolver):
+1. Chave de API da /v1. A chave atual (secret NEXGY_API_KEY) só funciona na API legada, versão 2024-07-19
+   (header Nexgy-Version, rota /consumers). Na /v1 ela responde 401 "Chave de API inválida". É na /v1 que
+   ficam a etapa da migração (status do caso: /v1/pipelines, /v1/cases, /v1/cases/{caseId}/status-history)
+   e os comentários (/v1/cases/{caseId}/comments). Pedir leitura em pipelines, cases (com comments e
+   status-history), service-points, notes e attributes.
+2. Qual pipeline e qual registro (case ou opportunity) representam a migração da UC, e qual campo liga esse
+   registro à UC (service point).
+3. Confirmar que os comentários que eram da UC agora são os comentários desse caso.
+4. Se a versão 2024-07-19 (/consumers) tem data para ser desativada.
+Situação hoje (testado em 2026-12-14): GET /consumers/{id} responde 200, mas não traz a etapa (testadas 31 UCs
+das 7 fases de migração); GET /consumers/{id}/comments responde 404 "Cannot GET" (a rota não existe).
+Efeito: a fase do card nunca muda (nexgy_fase vem vazio); só as propriedades são sincronizadas.
+Com a chave e a resposta do item 2, este script precisa ser reescrito para a /v1.
+
 Script: sincroniza a fase e as propriedades da Unidade Consumidora (UC) com os dados da UC na Nexgy.
 Cliente: ecom | Workflow: 1948814964, "[Python][UC - Migração] Validação diária de dados com a Nexgy"
 (lista de workflows em ../sumario.md). Action 1 de 2: a action 2, customEcomSyncNexgyUCComments.py,
