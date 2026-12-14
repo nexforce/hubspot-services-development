@@ -82,14 +82,17 @@ const MAPA_VENDEDORES = {
   },
   producao: {
     ownerPadrao: "93240718", // João (ID 93240718)
-    // 41 dos 119 vendedores da planilha SA3 têm owner ativo na conta (o Leopoldo tem dois
-    // códigos); os outros 78 caem no owner padrão.
+    // 43 dos 119 vendedores da planilha SA3 têm owner ativo na conta (o Leopoldo tem dois
+    // códigos); os outros 76 caem no owner padrão. 000009 e 000013 foram ligados por nome,
+    // porque o e-mail da planilha não é o do owner.
     vendedores: {
       "000002": "88776639",
       "000003": "88776725",
       "000004": "88776730",
       "000005": "88776723",
+      "000009": "88776724", // e-mail da planilha difere do owner; confirmado pelo operador
       "000011": "88776751",
+      "000013": "88776753", // e-mail da planilha difere do owner; confirmado pelo operador
       "000016": "88776736",
       "000017": "88776762",
       "000018": "88776749",

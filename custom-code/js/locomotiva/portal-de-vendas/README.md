@@ -167,10 +167,10 @@ Código de vendedor do portal → ID do owner no HubSpot, por ambiente, repetido
 
 | Ambiente | Vendedores no mapa | Owner padrão |
 | --- | --- | --- |
-| Produção | 41 dos 119 vendedores da planilha SA3 (os que têm owner ativo na conta; o mesmo owner pode ter dois códigos) | João, ID `93240718` |
+| Produção | 43 dos 119 vendedores da planilha SA3 (os que têm owner ativo na conta; o mesmo owner pode ter dois códigos) | João, ID `93240718` |
 | Homologação (conta de teste) | 1, código `"000126"` (owner `106561208`, domínio userfunction.com.br) | Jorge, ID `80323987` |
 
-Os 78 vendedores da planilha sem owner ativo na conta de produção ficam fora do mapa e caem no owner padrão. O mapa de produção foi gerado em 14/12/2026 cruzando os e-mails da planilha SA3 (códigos `a3_cod` do portal, no formato `000xxx`) com a API de owners da conta; o de homologação, em 8/12/2026. Vendedor com mais de um e-mail na planilha usa o owner do primeiro e-mail. Vendedor que ganhar owner no HubSpot depois disso precisa de uma linha nova.
+Os 76 vendedores da planilha sem owner ativo na conta de produção ficam fora do mapa e caem no owner padrão. O mapa de produção foi gerado em 14/12/2026 cruzando os e-mails da planilha SA3 (códigos `a3_cod` do portal, no formato `000xxx`) com a API de owners da conta; o de homologação, em 8/12/2026. Vendedor com mais de um e-mail na planilha usa o owner do primeiro e-mail. Os códigos `000009` e `000013` foram ligados por nome aos owners `88776724` e `88776753`, com confirmação do operador, porque o e-mail da planilha não é o do owner. Vendedor que ganhar owner no HubSpot depois disso precisa de uma linha nova.
 
 A versão de 8/12/2026 do mapa de produção usava códigos de outra planilha (`002443`, `005602`, `008300` e outros), que não existem no portal. Com ela, nenhum vendedor era reconhecido e todos caíam no owner padrão.
 
