@@ -1,47 +1,38 @@
 """
-Script: sincronização diária da Unidade Consumidora (UC) com a Nexgy (fase, propriedades e comentários).
-Cliente: ecom | Grupo: UC | Contexto: custom code action de workflow do HubSpot (Python, beta), objeto
-Unidade Consumidora (2-28158895), workflow de sincronização diária com a Nexgy.
-Fluxo: consulta a UC na Nexgy pelo nexgy_uc_id; move o card para a fase equivalente à fase da Nexgy;
-preenche sigla_do_ativo, codigo_do_ativo, pseudonimo e cnpj quando diferem (o cnpj só quando está vazio
-no HubSpot, para preservar a formatação já usada); e cria uma nota para cada comentário da Nexgy que
-ainda não virou nota.
+Script: sincroniza a fase e as propriedades da Unidade Consumidora (UC) com os dados da UC na Nexgy.
+Cliente: ecom | Workflow: 1948814964, "[Python][UC - Migração] Validação diária de dados com a Nexgy"
+(lista de workflows em ../sumario.md). Action 1 de 2: a action 2, customEcomSyncNexgyUCComments.py,
+sincroniza os comentários.
+Contexto: custom code action de workflow do HubSpot (Python, beta), objeto Unidade Consumidora
+(2-28158895), workflow de sincronização diária com a Nexgy.
+Chamada externa: Nexgy GET /consumers/{nexgy_uc_id} (a única desta action).
+Fluxo: consulta a UC na Nexgy; move o card para a fase equivalente à fase da Nexgy; preenche
+sigla_do_ativo, codigo_do_ativo, pseudonimo e cnpj quando diferem (o cnpj só quando está vazio no
+HubSpot, para preservar a formatação já usada).
 Entradas (input fields): hs_object_id, nexgy_uc_id, hs_pipeline_stage.
-Saídas (sempre devolvidas, a action nunca termina com exceção):
-- hs_execution_state = SUCCESS.
+Saídas (sempre devolvidas, a action nunca termina com exceção; cadastre na action com estes tipos):
+- nexgy_uc_encontrada (booleano): true quando a Nexgy devolveu os dados da UC.
+- nexgy_fase (texto): fase da UC na Nexgy, como veio. Vazio quando a UC não foi encontrada.
+- fase_alterada (booleano): true quando o card mudou de fase nesta execução.
+- fase_hubspot (texto): id da fase do card depois da sincronização (a nova, se mudou; a atual, se não).
 - houve_divergencia_propriedades (texto): "Sim" quando alguma propriedade precisou de atualização, "Não"
-  nos demais casos, inclusive UC sem nexgy_uc_id ou removida na Nexgy.
-- houve_erro (booleano): true quando alguma etapa falhou. Usado na ramificação do workflow que notifica
-  o responsável.
-- mensagem_erro (texto): as etapas que falharam e o motivo de cada uma, separados por " | ". Vazio
-  quando não houve erro.
+  nos demais casos, inclusive UC sem nexgy_uc_id ou não encontrada na Nexgy.
+- propriedades_atualizadas (texto): nomes das propriedades gravadas, separados por vírgula.
+- nexgy_sigla_do_ativo, nexgy_codigo_do_ativo, nexgy_pseudonimo, nexgy_cnpj (texto): valores da Nexgy
+  (o cnpj formatado como 00.000.000/0000-00). Vazios quando a Nexgy não os tem.
+- houve_erro (booleano): true quando alguma etapa falhou. Usado na ramificação que notifica o responsável.
+- mensagem_erro (texto): as etapas que falharam e o motivo, separados por " | ". Vazio sem erro.
 Secrets usadas: ACCESS_TOKEN_HUBSPOT (leitura e gravação no HubSpot) e NEXGY_API_KEY (API da Nexgy).
-Convertido do custom code em Node, com estas correções:
-- Comentários: o Node comparava cada comentário com uma assinatura vazia, que existe em qualquer texto.
-  Bastava a UC ter uma nota qualquer para nenhum comentário novo virar nota. Agora cada nota leva o id do
-  comentário da Nexgy em texto visível, e um comentário só é ignorado se esse id ou o próprio texto do
-  comentário já estiver numa nota (o texto cobre as notas antigas, criadas sem o id).
-- Erros: o Node devolvia SUCCESS em qualquer falha e não avisava ninguém. Agora a falha é informada nas
-  saídas houve_erro e mensagem_erro, para a ramificação do workflow notificar alguém. A falha de uma
-  etapa (fase, propriedades, comentários) não impede as outras: as três rodam, e mensagem_erro lista
-  todas as que falharam.
-- Propriedades: se a leitura das propriedades atuais falhar, nenhuma propriedade é gravada (o Node
-  seguia como se estivessem vazias e sobrescrevia o cnpj). Propriedade recusada pelo HubSpot por valor
-  inválido (400) só gera aviso no log, como no Node; outras falhas contam como erro.
-- Notas existentes são lidas em lote, não uma chamada por nota, para caber no limite de 20 segundos.
-- O texto e o autor do comentário têm < > & escapados antes de entrar na nota.
-- A saída houve_divergencia_propriedades é devolvida em todos os casos.
-- Removido o código de datas e dropdowns, que não rodava: nenhuma propriedade mapeada usava essas regras.
-Não verificado: se o endpoint de comentários da Nexgy pagina (só a primeira página é lida, como no Node)
-e o tipo de associação 214 de nota com a UC (mantido do Node).
-Novas tentativas: leituras e gravações que repetem o mesmo valor tentam de novo em 429, 5XX e falha de
-rede. A criação de nota só tenta de novo quando a conexão nem abriu, para não duplicar a nota. Tudo
-dentro de um orçamento de 18 segundos, abaixo do limite de 20 segundos da action.
+Origem: parte de fase e propriedades de customEcomDailySyncUC.py, que fazia também os comentários numa
+action só. As regras são as mesmas daquele script: a falha da fase não impede as propriedades; se a
+leitura das propriedades atuais falhar, nenhuma propriedade é gravada; propriedade recusada pelo HubSpot
+por valor inválido (400) só gera aviso no log; UC sem nexgy_uc_id ou que a Nexgy não encontra (404) não é
+erro.
+Novas tentativas: leituras e gravações repetem o mesmo valor e tentam de novo em 429, 5XX e falha de
+rede, dentro de um orçamento de 18 segundos, abaixo do limite de 20 segundos da action.
 Logs: toda função registra início, fim e erro, com o nome da operação e o tempo gasto. Não registram
-secrets nem dados da UC (cnpj, nome, texto dos comentários): só nomes de propriedades, fases e contagens.
+secrets nem dados da UC (cnpj, nome): só nomes de propriedades, fases e contagens.
 """
-import hashlib
-import html
 import os
 import re
 import time
@@ -52,29 +43,20 @@ import requests
 NEXGY_BASE_URL = "https://api.nexgy.io"
 NEXGY_VERSION = "2024-07-19"
 UC_OBJECT_URL = "https://api.hubapi.com/crm/v3/objects/2-28158895"
-NOTES_URL = "https://api.hubapi.com/crm/v3/objects/notes"
-NOTE_TO_UC_ASSOCIATION_TYPE_ID = 214
 
 NEXGY_UC_OPERATION = "Nexgy consulta da UC"
-NEXGY_COMMENTS_OPERATION = "Nexgy consulta dos comentários"
 UPDATE_STAGE_OPERATION = "HubSpot troca de fase da UC"
 READ_UC_OPERATION = "HubSpot leitura das propriedades da UC"
 UPDATE_PROPERTY_OPERATION = "HubSpot gravação de propriedade da UC"
-NOTE_ASSOCIATIONS_OPERATION = "HubSpot leitura das notas associadas"
-READ_NOTES_OPERATION = "HubSpot leitura do texto das notas"
-CREATE_NOTE_OPERATION = "HubSpot criação de nota"
 
 TIME_BUDGET_SECONDS = 18
 CONNECT_TIMEOUT_SECONDS = 3
 READ_TIMEOUT_SECONDS = 5
 MAX_ATTEMPTS = 2
 RETRY_WAIT_SECONDS = 1
-NOTES_BATCH_SIZE = 100
 MAX_ERROR_MESSAGE_LENGTH = 1000
 # 429 e 5XX, incluindo os códigos 520 a 524 que o Cloudflare devolve quando a origem falha.
 TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
-# 429 é o único status em que a nota com certeza não foi criada.
-CREATE_NOTE_RETRY_STATUS_CODES = {429}
 
 STAGE_IDS_BY_NEXGY_PHASE = {
     "envio_para_migracao": "1366354025",
@@ -105,10 +87,6 @@ HUBSPOT_PROPERTY_BY_NEXGY_FIELD = {
 }
 CNPJ_PROPERTY = "cnpj"
 
-DEFAULT_COMMENT_AUTHOR = "Sistema Nexgy"
-COMMENT_ID_LABEL = "ID do comentário Nexgy:"
-
-HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
 WHITESPACE_PATTERN = re.compile(r"\s+")
 CNPJ_PATTERN = re.compile(r"(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})")
 
@@ -224,12 +202,6 @@ def format_cnpj(value):
     return CNPJ_PATTERN.sub(r"\1.\2.\3/\4-\5", digits)
 
 
-def plain_text(note_body):
-    # Texto da nota sem HTML e com espaços normalizados, para comparar com o comentário da Nexgy.
-    without_tags = HTML_TAG_PATTERN.sub(" ", note_body or "")
-    return WHITESPACE_PATTERN.sub(" ", html.unescape(without_tags)).strip()
-
-
 def nexgy_headers(api_key):
     return {"Authorization": api_key, "Nexgy-Version": NEXGY_VERSION}
 
@@ -267,23 +239,28 @@ def fetch_nexgy_uc(nexgy_uc_id, api_key, deadline):
     return uc_data
 
 
+def nexgy_phase_of(uc_data):
+    return str(uc_data.get("phase") or uc_data.get("status") or "").strip()
+
+
 def sync_stage(uc_object_id, uc_data, current_stage_id, hubspot_token, deadline):
+    # Devolve o id da fase de destino quando o card foi movido, ou None quando não precisou mudar.
     function_name = "sync_stage"
     start_time = time.monotonic()
-    nexgy_phase = uc_data.get("phase") or uc_data.get("status") or ""
+    nexgy_phase = nexgy_phase_of(uc_data)
     log(function_name, f"início: fase Nexgy '{nexgy_phase}', fase atual HubSpot '{current_stage_id}'")
 
     if is_blank(nexgy_phase):
         log(function_name, f"fim: UC sem fase na Nexgy, nada a fazer, {elapsed_since(start_time)}")
-        return
+        return None
     normalized_phase = normalize_text(nexgy_phase)
     target_stage_id = STAGE_IDS_BY_NEXGY_PHASE.get(normalized_phase)
     if not target_stage_id:
         log(function_name, f"fim: fase '{normalized_phase}' sem equivalente no HubSpot, nada a fazer, {elapsed_since(start_time)}")
-        return
+        return None
     if target_stage_id == str(current_stage_id or ""):
         log(function_name, f"fim: fase já alinhada ({target_stage_id}), {elapsed_since(start_time)}")
-        return
+        return None
 
     try:
         send_request(
@@ -295,6 +272,7 @@ def sync_stage(uc_object_id, uc_data, current_stage_id, hubspot_token, deadline)
         log(function_name, f"fim com erro em {UPDATE_STAGE_OPERATION}: {describe_error(error)}, {elapsed_since(start_time)}")
         raise
     log(function_name, f"fim: card movido de '{current_stage_id}' para '{target_stage_id}', {elapsed_since(start_time)}")
+    return target_stage_id
 
 
 def read_current_properties(uc_object_id, hubspot_token, deadline):
@@ -329,7 +307,8 @@ def build_properties_to_update(uc_data, current_properties):
     return properties_to_update
 
 
-def sync_properties(uc_object_id, uc_data, hubspot_token, deadline):
+def sync_properties(uc_object_id, uc_data, hubspot_token, deadline, updated_properties):
+    # Preenche updated_properties com as propriedades gravadas, mesmo quando outra falha depois.
     # Devolve True quando alguma propriedade precisou de atualização (houve divergência).
     function_name = "sync_properties"
     start_time = time.monotonic()
@@ -355,6 +334,7 @@ def sync_properties(uc_object_id, uc_data, hubspot_token, deadline):
                 headers=hubspot_headers(hubspot_token), deadline=deadline,
                 json_body={"properties": {hubspot_property: new_value}},
             )
+            updated_properties.append(hubspot_property)
             log(function_name, f"{hubspot_property} atualizada")
         except requests.HTTPError as error:
             if error.response is not None and error.response.status_code == 400:
@@ -373,181 +353,100 @@ def sync_properties(uc_object_id, uc_data, hubspot_token, deadline):
     return True
 
 
-def fetch_nexgy_comments(nexgy_uc_id, api_key, deadline):
-    response = send_request(
-        NEXGY_COMMENTS_OPERATION, "GET", f"{NEXGY_BASE_URL}/consumers/{nexgy_uc_id}/comments",
-        headers=nexgy_headers(api_key), deadline=deadline,
-    )
-    comments = (response.json() or {}).get("data") or []
-    return comments if isinstance(comments, list) else []
+def nexgy_value_outputs(uc_data):
+    # Valores da Nexgy expostos para as próximas actions do workflow, com o nome da propriedade do HubSpot.
+    outputs = {}
+    for nexgy_field, hubspot_property in HUBSPOT_PROPERTY_BY_NEXGY_FIELD.items():
+        value = (uc_data or {}).get(nexgy_field)
+        if is_blank(value):
+            outputs[f"nexgy_{hubspot_property}"] = ""
+        elif hubspot_property == CNPJ_PROPERTY:
+            outputs[f"nexgy_{hubspot_property}"] = format_cnpj(value)
+        else:
+            outputs[f"nexgy_{hubspot_property}"] = str(value).strip()
+    return outputs
 
 
-def fetch_existing_note_texts(uc_object_id, hubspot_token, deadline):
-    # Ids de todas as notas associadas (com paginação) e depois o texto delas em lotes de 100.
-    note_ids = []
-    after = None
-    while True:
-        params = {"limit": 500}
-        if after:
-            params["after"] = after
-        response = send_request(
-            NOTE_ASSOCIATIONS_OPERATION, "GET", f"{UC_OBJECT_URL}/{uc_object_id}/associations/notes",
-            headers=hubspot_headers(hubspot_token), deadline=deadline, params=params,
-        )
-        body = response.json() or {}
-        note_ids += [str(result["id"]) for result in body.get("results") or [] if result.get("id")]
-        after = ((body.get("paging") or {}).get("next") or {}).get("after")
-        if not after:
-            break
-
-    note_texts = []
-    unique_note_ids = list(dict.fromkeys(note_ids))
-    for batch_start in range(0, len(unique_note_ids), NOTES_BATCH_SIZE):
-        batch_ids = unique_note_ids[batch_start:batch_start + NOTES_BATCH_SIZE]
-        # Leitura em lote usa POST, mas não muda nada: repetir é seguro.
-        response = send_request(
-            READ_NOTES_OPERATION, "POST", f"{NOTES_URL}/batch/read",
-            headers=hubspot_headers(hubspot_token), deadline=deadline,
-            json_body={"properties": ["hs_note_body"], "inputs": [{"id": note_id} for note_id in batch_ids]},
-        )
-        for note in (response.json() or {}).get("results") or []:
-            note_body = (note.get("properties") or {}).get("hs_note_body")
-            if note_body:
-                note_texts.append(plain_text(note_body))
-    return note_texts
-
-
-def comment_fields(comment):
-    text = str(comment.get("content") or comment.get("text") or "").strip()
-    owner = comment.get("owner") if isinstance(comment.get("owner"), dict) else {}
-    author = (
-        owner.get("name") or comment.get("data_owner_name") or comment.get("actor_name")
-        or comment.get("author") or DEFAULT_COMMENT_AUTHOR
-    )
-    comment_id = str(comment.get("id") or hashlib.md5(text.encode("utf-8")).hexdigest())
-    return comment_id, str(author), text
-
-
-def build_note_body(comment_id, author, text):
-    return (
-        "<b>Sincronização Diária Nexgy</b><br><br>"
-        f"<b>Autor:</b> {html.escape(author)}<br>"
-        f"<b>Comentário:</b> {html.escape(text)}<br><br>"
-        f"{COMMENT_ID_LABEL} {html.escape(comment_id)}"
-    )
-
-
-def sync_comments(uc_object_id, nexgy_uc_id, api_key, hubspot_token, deadline):
-    function_name = "sync_comments"
-    start_time = time.monotonic()
-    log(function_name, f"início: UC Nexgy {nexgy_uc_id}")
-
-    try:
-        comments = fetch_nexgy_comments(nexgy_uc_id, api_key, deadline)
-        valid_comments = [fields for fields in map(comment_fields, comments) if fields[2]]
-        if not valid_comments:
-            log(function_name, f"fim: nenhum comentário na Nexgy, {elapsed_since(start_time)}")
-            return
-        existing_note_texts = fetch_existing_note_texts(uc_object_id, hubspot_token, deadline)
-    except Exception as error:
-        log(function_name, f"fim com erro: {describe_error(error)}, {elapsed_since(start_time)}")
-        raise
-
-    created_count = 0
-    for comment_id, author, text in valid_comments:
-        # As duas marcas ficam no fim da nota: a nova termina com o id, a antiga (Node) com o comentário.
-        # Comparar pelo fim evita que o id 12 case com 123 ou que o comentário "ok" case com "ok, feito".
-        comment_marker = f"{COMMENT_ID_LABEL} {comment_id}"
-        legacy_marker = f"Comentário: {plain_text(html.escape(text))}"
-        already_synced = any(
-            note_text.endswith(comment_marker) or note_text.endswith(legacy_marker)
-            for note_text in existing_note_texts
-        )
-        if already_synced:
-            continue
-        note_body = build_note_body(comment_id, author, text)
-        try:
-            send_request(
-                CREATE_NOTE_OPERATION, "POST", NOTES_URL,
-                headers=hubspot_headers(hubspot_token), deadline=deadline,
-                json_body={
-                    "properties": {"hs_note_body": note_body},
-                    "associations": [{
-                        "to": {"id": uc_object_id},
-                        "types": [{"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": NOTE_TO_UC_ASSOCIATION_TYPE_ID}],
-                    }],
-                },
-                retry_status_codes=CREATE_NOTE_RETRY_STATUS_CODES,
-                retry_after_read_failure=False,
-            )
-        except Exception as error:
-            log(function_name, f"fim com erro em {CREATE_NOTE_OPERATION}: {describe_error(error)}, {created_count} notas criadas antes da falha, {elapsed_since(start_time)}")
-            raise
-        # Conta a nota recém-criada, para um comentário repetido na mesma execução não virar outra nota.
-        existing_note_texts.append(plain_text(note_body))
-        created_count += 1
-
-    log(function_name, f"fim: {len(valid_comments)} comentários na Nexgy, {created_count} notas criadas, {elapsed_since(start_time)}")
-
-
-def build_output(properties_diverged, error_messages, uc_object_id, nexgy_uc_id):
-    # Sempre SUCCESS: o erro vai nas saídas houve_erro e mensagem_erro, para a ramificação do workflow
-    # notificar alguém, em vez de interromper a automação.
-    error_message = ""
-    if error_messages:
-        error_message = f"UC HubSpot {uc_object_id or '?'}, UC Nexgy {nexgy_uc_id or '?'}: " + " | ".join(error_messages)
+def new_result(current_stage_id):
     return {
-        "outputFields": {
-            "hs_execution_state": "SUCCESS",
-            "houve_divergencia_propriedades": "Sim" if properties_diverged else "Não",
-            "houve_erro": bool(error_messages),
-            "mensagem_erro": error_message[:MAX_ERROR_MESSAGE_LENGTH],
-        }
+        "uc_data": None,
+        "stage_changed": False,
+        "final_stage_id": str(current_stage_id or ""),
+        "properties_diverged": False,
+        "updated_properties": [],
+        "error_messages": [],
     }
 
 
 def run_sync(input_fields, uc_object_id, nexgy_uc_id, deadline):
-    # Devolve (houve divergência de propriedades, lista de mensagens de erro). Nunca lança exceção.
+    # Devolve o resultado da sincronização. Nunca lança exceção: cada falha entra em error_messages.
     function_name = "run_sync"
+    current_stage_id = input_fields.get("hs_pipeline_stage")
+    result = new_result(current_stage_id)
     if not uc_object_id:
-        return False, ["Entrada: input field hs_object_id vazio"]
+        result["error_messages"].append("Entrada: input field hs_object_id vazio")
+        return result
     if not nexgy_uc_id:
         log(function_name, f"UC {uc_object_id} sem nexgy_uc_id, sincronização ignorada")
-        return False, []
+        return result
 
     hubspot_token = os.getenv("ACCESS_TOKEN_HUBSPOT")
     api_key = os.getenv("NEXGY_API_KEY")
- 
     missing_secrets = [name for name, value in (("ACCESS_TOKEN_HUBSPOT", hubspot_token), ("NEXGY_API_KEY", api_key)) if not value]
     if missing_secrets:
-        return False, [f"Configuração: secrets não configuradas {missing_secrets}"]
+        result["error_messages"].append(f"Configuração: secrets não configuradas {missing_secrets}")
+        return result
 
     log(function_name, f"UC HubSpot {uc_object_id}, UC Nexgy {nexgy_uc_id}")
     # Sem os dados da Nexgy não há o que sincronizar: uma falha aqui encerra a execução.
     try:
-        uc_data = fetch_nexgy_uc(nexgy_uc_id, api_key, deadline)
+        result["uc_data"] = fetch_nexgy_uc(nexgy_uc_id, api_key, deadline)
     except Exception as error:
-        return False, [f"Consulta da UC na Nexgy: {describe_error(error)}"]
-    if uc_data is None:
+        result["error_messages"].append(f"Consulta da UC na Nexgy: {describe_error(error)}")
+        return result
+    if result["uc_data"] is None:
         log(function_name, f"UC Nexgy {nexgy_uc_id} sem dados, sincronização ignorada")
-        return False, []
+        return result
 
-    # As três etapas rodam mesmo que uma falhe; cada falha entra na mensagem de erro.
-    error_messages = []
-    properties_diverged = False
+    # Fase e propriedades rodam mesmo que uma falhe; cada falha entra na mensagem de erro.
     try:
-        sync_stage(uc_object_id, uc_data, input_fields.get("hs_pipeline_stage"), hubspot_token, deadline)
+        target_stage_id = sync_stage(uc_object_id, result["uc_data"], current_stage_id, hubspot_token, deadline)
+        if target_stage_id:
+            result["stage_changed"] = True
+            result["final_stage_id"] = target_stage_id
     except Exception as error:
-        error_messages.append(f"Fase: {describe_error(error)}")
+        result["error_messages"].append(f"Fase: {describe_error(error)}")
     try:
-        properties_diverged = sync_properties(uc_object_id, uc_data, hubspot_token, deadline)
+        result["properties_diverged"] = sync_properties(
+            uc_object_id, result["uc_data"], hubspot_token, deadline, result["updated_properties"]
+        )
     except Exception as error:
-        error_messages.append(f"Propriedades: {describe_error(error)}")
-    try:
-        sync_comments(uc_object_id, nexgy_uc_id, api_key, hubspot_token, deadline)
-    except Exception as error:
-        error_messages.append(f"Comentários: {describe_error(error)}")
-    return properties_diverged, error_messages
+        result["properties_diverged"] = bool(result["updated_properties"])
+        result["error_messages"].append(f"Propriedades: {describe_error(error)}")
+    return result
+
+
+def build_output(result, uc_object_id, nexgy_uc_id):
+    # Sempre SUCCESS: o erro vai nas saídas houve_erro e mensagem_erro, para a ramificação do workflow
+    # notificar alguém, em vez de interromper a automação.
+    error_messages = result["error_messages"]
+    error_message = ""
+    if error_messages:
+        error_message = f"UC HubSpot {uc_object_id or '?'}, UC Nexgy {nexgy_uc_id or '?'}: " + " | ".join(error_messages)
+    uc_data = result["uc_data"]
+    output_fields = {
+        "hs_execution_state": "SUCCESS",
+        "nexgy_uc_encontrada": uc_data is not None,
+        "nexgy_fase": nexgy_phase_of(uc_data) if uc_data else "",
+        "fase_alterada": result["stage_changed"],
+        "fase_hubspot": result["final_stage_id"],
+        "houve_divergencia_propriedades": "Sim" if result["properties_diverged"] else "Não",
+        "propriedades_atualizadas": ",".join(result["updated_properties"]),
+        "houve_erro": bool(error_messages),
+        "mensagem_erro": error_message[:MAX_ERROR_MESSAGE_LENGTH],
+    }
+    output_fields.update(nexgy_value_outputs(uc_data))
+    return {"outputFields": output_fields}
 
 
 def main(event):
@@ -558,17 +457,23 @@ def main(event):
 
     uc_object_id = ""
     nexgy_uc_id = ""
+    input_fields = {}
     try:
         input_fields = event.get("inputFields") or {}
         uc_object_id = str(input_fields.get("hs_object_id") or (event.get("object") or {}).get("objectId") or "").strip()
         nexgy_uc_id = str(input_fields.get("nexgy_uc_id") or "").strip()
-        properties_diverged, error_messages = run_sync(input_fields, uc_object_id, nexgy_uc_id, deadline)
+        result = run_sync(input_fields, uc_object_id, nexgy_uc_id, deadline)
     except Exception as error:
         # Rede de segurança para erro inesperado do próprio script: a automação segue e o erro é notificado.
-        properties_diverged, error_messages = False, [f"Erro inesperado: {describe_error(error)}"]
+        result = new_result(input_fields.get("hs_pipeline_stage") if isinstance(input_fields, dict) else "")
+        result["error_messages"].append(f"Erro inesperado: {describe_error(error)}")
 
-    if error_messages:
-        log(function_name, f"fim com erro: {' | '.join(error_messages)}, {elapsed_since(start_time)}")
+    if result["error_messages"]:
+        log(function_name, f"fim com erro: {' | '.join(result['error_messages'])}, {elapsed_since(start_time)}")
     else:
-        log(function_name, f"fim: UC {uc_object_id} sincronizada, divergência de propriedades: {properties_diverged}, {elapsed_since(start_time)}")
-    return build_output(properties_diverged, error_messages, uc_object_id, nexgy_uc_id)
+        log(
+            function_name,
+            f"fim: UC {uc_object_id} sincronizada, fase alterada: {result['stage_changed']}, "
+            f"propriedades atualizadas: {result['updated_properties']}, {elapsed_since(start_time)}",
+        )
+    return build_output(result, uc_object_id, nexgy_uc_id)
