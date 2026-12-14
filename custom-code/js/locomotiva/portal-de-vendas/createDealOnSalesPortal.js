@@ -22,6 +22,8 @@ const AMBIENTE_ATIVO = "homologacao";
 const AMBIENTES = {
   homologacao: {
     ufConnectBaseUrl: "https://api-homolog.ufconnect.com.br/api/integracoes/crm/v1",
+    // Nome interno das opções de probabilidade_de_fechamento_customizada: "50" na conta de teste.
+    prefixoOpcaoProbabilidade: "",
     pipelines: {
       // Aquisição de Receita
       default: {
@@ -44,6 +46,8 @@ const AMBIENTES = {
   producao: {
     // Preencher com a URL da API de produção fornecida pela User Function.
     ufConnectBaseUrl: "",
+    // Nome interno das opções de probabilidade_de_fechamento_customizada: "p_50" na produção.
+    prefixoOpcaoProbabilidade: "p_",
     pipelines: {
       // Aquisição de Receita. Preencher com os UUIDs do Portal de Vendas de produção
       // e com os IDs de etapa da conta de produção do HubSpot.
@@ -57,6 +61,12 @@ const AMBIENTES = {
 
 const HUBSPOT_BASE_URL = "https://api.hubapi.com";
 const PROPRIEDADE_ID_PORTAL = "id_do_portal_de_vendas";
+// Probabilidade de fechamento do negócio no HubSpot: lista de seleção com as mesmas opções
+// fixas do portal (0, 5, 20, 50, 70, 90 e 100). O nome interno de cada opção é o número com
+// o prefixo do ambiente (prefixoOpcaoProbabilidade em AMBIENTES): "p_50" na produção, "50"
+// na conta de teste.
+const PROPRIEDADE_PROBABILIDADE = "probabilidade_de_fechamento_customizada";
+const OPCOES_PROBABILIDADE = [0, 5, 20, 50, 70, 90, 100];
 const TIMEOUT_REQUISICAO_MS = 8000;
 const PRIMARY_COMPANY_ASSOCIATION_TYPE_ID = 5; // deal → empresa principal
 
@@ -290,17 +300,22 @@ function formatarValor(valorBruto) {
   return numero.toFixed(2);
 }
 
-// O HubSpot guarda a probabilidade de 0 a 1; o portal recebe de 0 a 100, como texto com
-// duas casas decimais (0.5 → "50.00"). O portal só aceita opções fixas: nos negócios da
-// homologação aparecem 0, 5, 20, 50, 70, 90 e 100. Outro valor (0.6 → "60.00") é recusado
-// com HTTP 422 INVALID_OPTION.
-function formatarProbabilidade(probabilidadeBruta) {
-  if (probabilidadeBruta === null || probabilidadeBruta === undefined || probabilidadeBruta === "") return null;
-  const numero = Number(probabilidadeBruta);
-  if (!Number.isFinite(numero)) {
-    throw new ErroDeValidacao(`Probabilidade do negócio inválida: "${probabilidadeBruta}".`);
+// No HubSpot a probabilidade é a opção de PROPRIEDADE_PROBABILIDADE ("p_50" na produção, "50"
+// no teste); o portal recebe o número de 0 a 100 como texto com duas casas decimais ("50.00").
+// O portal só aceita as opções fixas de OPCOES_PROBABILIDADE e recusa outras com HTTP 422
+// INVALID_OPTION, então uma opção desconhecida para aqui, com mensagem clara.
+function formatarProbabilidade(opcaoBruta, ambiente) {
+  const texto = textoOuVazio(String(opcaoBruta ?? ""));
+  if (!texto) return null;
+  const prefixo = ambiente.prefixoOpcaoProbabilidade;
+  const semPrefixo = prefixo && texto.startsWith(prefixo) ? texto.slice(prefixo.length) : texto;
+  const numero = /^\d+$/.test(semPrefixo) ? Number(semPrefixo) : NaN;
+  if (!OPCOES_PROBABILIDADE.includes(numero)) {
+    throw new ErroDeValidacao(
+      `Probabilidade do negócio fora das opções do portal (${OPCOES_PROBABILIDADE.join(", ")}): "${texto}".`
+    );
   }
-  return (numero * 100).toFixed(2);
+  return numero.toFixed(2);
 }
 
 // previsao_de_fechamento é do tipo seletor de data (só data, gravada à meia-noite UTC).
@@ -340,7 +355,7 @@ function montarCorpoNegocio(negocioId, propriedadesNegocio, ambiente, uuidContat
 
   const valor = formatarValor(propriedadesNegocio.amount);
   if (valor !== null) corpo.valor = valor;
-  const probabilidade = formatarProbabilidade(propriedadesNegocio.hs_forecast_probability);
+  const probabilidade = formatarProbabilidade(propriedadesNegocio[PROPRIEDADE_PROBABILIDADE], ambiente);
   if (probabilidade !== null) corpo.probabilidade = probabilidade;
   const previsaoFechamento = formatarData(propriedadesNegocio.previsao_de_fechamento);
   if (previsaoFechamento !== null) corpo.previsaoFechamento = previsaoFechamento;
@@ -365,7 +380,7 @@ exports.main = async (event, callback) => {
 
     etapaAtual = "leitura do negócio no HubSpot";
     const propriedadesNegocio = await buscarRegistroHubspot(hubspot, "deals", negocioId, [
-      "dealname", "amount", "hs_forecast_probability", "previsao_de_fechamento",
+      "dealname", "amount", PROPRIEDADE_PROBABILIDADE, "previsao_de_fechamento",
       "pipeline", "dealstage", PROPRIEDADE_ID_PORTAL,
     ]);
 

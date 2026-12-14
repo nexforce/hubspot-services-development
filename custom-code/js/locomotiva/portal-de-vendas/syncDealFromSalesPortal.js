@@ -34,6 +34,8 @@ const AMBIENTE_ATIVO = "homologacao";
 const AMBIENTES = {
   homologacao: {
     ufConnectBaseUrl: "https://api-homolog.ufconnect.com.br/api/integracoes/crm/v1",
+    // Nome interno das opções de probabilidade_de_fechamento_customizada: "50" na conta de teste.
+    prefixoOpcaoProbabilidade: "",
     pipelines: {
       // Aquisição de Receita
       default: {
@@ -55,6 +57,8 @@ const AMBIENTES = {
   },
   producao: {
     ufConnectBaseUrl: "",
+    // Nome interno das opções de probabilidade_de_fechamento_customizada: "p_50" na produção.
+    prefixoOpcaoProbabilidade: "p_",
     pipelines: {
       default: {
         ufFunilId: "",
@@ -136,6 +140,12 @@ const MAPA_VENDEDORES = {
 
 const HUBSPOT_BASE_URL = "https://api.hubapi.com";
 const PROPRIEDADE_ID_PORTAL = "id_do_portal_de_vendas";
+// Probabilidade de fechamento do negócio no HubSpot: lista de seleção com as mesmas opções
+// fixas do portal (0, 5, 20, 50, 70, 90 e 100). O nome interno de cada opção é o número com
+// o prefixo do ambiente (prefixoOpcaoProbabilidade em AMBIENTES): "p_50" na produção, "50"
+// na conta de teste.
+const PROPRIEDADE_PROBABILIDADE = "probabilidade_de_fechamento_customizada";
+const OPCOES_PROBABILIDADE = [0, 5, 20, 50, 70, 90, 100];
 const TIMEOUT_REQUISICAO_MS = 8000;
 
 // Erro de validação de dados: interrompe o fluxo com uma mensagem legível no workflow.
@@ -229,15 +239,20 @@ function converterValorDoPortal(valorPortal) {
   return String(numero);
 }
 
-// O portal guarda a probabilidade de 0 a 100; o HubSpot espera de 0 a 1 ("60.00" → "0.6").
-function converterProbabilidadeDoPortal(probabilidadePortal) {
+// O portal guarda a probabilidade de 0 a 100 como texto ("50.00"); no HubSpot ela vira a opção
+// de PROPRIEDADE_PROBABILIDADE com o prefixo do ambiente ("p_50" na produção, "50" no teste).
+// Valor fora das opções é recusado aqui, com mensagem clara, em vez de o HubSpot recusar o
+// negócio inteiro.
+function converterProbabilidadeDoPortal(probabilidadePortal, ambiente) {
   const texto = textoOuVazio(String(probabilidadePortal ?? ""));
   if (!texto) return null;
   const numero = Number(texto);
-  if (!Number.isFinite(numero)) {
-    throw new ErroDeValidacao(`Probabilidade do negócio no portal inválida: "${texto}".`);
+  if (!OPCOES_PROBABILIDADE.includes(numero)) {
+    throw new ErroDeValidacao(
+      `Probabilidade do negócio no portal fora das opções do HubSpot (${OPCOES_PROBABILIDADE.join(", ")}): "${texto}".`
+    );
   }
-  return String(numero / 100);
+  return `${ambiente.prefixoOpcaoProbabilidade}${numero}`;
 }
 
 function converterDataDoPortal(previsaoFechamentoPortal) {
@@ -306,8 +321,8 @@ function montarPropriedadesNegocio(inputFields, ambiente, mapaVendedores) {
   };
   const valor = converterValorDoPortal(inputFields.valorPortal);
   if (valor !== null) propriedades.amount = valor;
-  const probabilidade = converterProbabilidadeDoPortal(inputFields.probabilidadePortal);
-  if (probabilidade !== null) propriedades.hs_forecast_probability = probabilidade;
+  const probabilidade = converterProbabilidadeDoPortal(inputFields.probabilidadePortal, ambiente);
+  if (probabilidade !== null) propriedades[PROPRIEDADE_PROBABILIDADE] = probabilidade;
   const previsaoFechamento = converterDataDoPortal(inputFields.previsaoFechamentoPortal);
   if (previsaoFechamento !== null) propriedades.previsao_de_fechamento = previsaoFechamento;
 

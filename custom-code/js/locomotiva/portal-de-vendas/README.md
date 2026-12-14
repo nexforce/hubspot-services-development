@@ -62,7 +62,7 @@ O bloco `producao` está vazio. Antes de trocar para produção, preencher:
 | Negócio | `contatoId` | `id_do_portal_de_vendas` do contato | obrigatório |
 | Negócio | `empresaId` | `id_do_portal_de_vendas` da empresa | opcional |
 | Negócio | `valor` | `amount` | ponto decimal, duas casas (`1500.00`) |
-| Negócio | `probabilidade` | `hs_forecast_probability` | HubSpot de 0 a 1, portal de 0 a 100 como texto com duas casas (`0.5` → `50.00`); o portal só aceita opções fixas (na homologação aparecem 0, 5, 20, 50, 70, 90 e 100), e outro valor é recusado com `INVALID_OPTION` |
+| Negócio | `probabilidade` | `probabilidade_de_fechamento_customizada` | lista de seleção com as opções fixas do portal (0, 5, 20, 50, 70, 90 e 100); o nome interno da opção é `p_50` na produção e `50` na conta de teste (`prefixoOpcaoProbabilidade` em `AMBIENTES`), e o portal recebe `50.00`. Opção fora dessa lista para a ação antes de chamar o portal |
 | Negócio | `previsaoFechamento` | `previsao_de_fechamento` | `AAAA-MM-DD` |
 | Negócio | `funilId` | `pipeline` | de-para em `AMBIENTES` |
 | Negócio | `etapaId` | `dealstage` | de-para em `AMBIENTES` |
@@ -114,7 +114,7 @@ Input field a configurar nesta ação: `uuidNegocio`, mapeado para o `uuid_negoc
 
 Ação de atualização. Roda só quando `negocioExiste` é `true`.
 
-1. Converte o responsável e a etapa/pipeline do portal para o HubSpot e atualiza as propriedades do negócio (`dealname`, `amount`, `hs_forecast_probability`, `previsao_de_fechamento`, `pipeline`, `dealstage`, `hubspot_owner_id`).
+1. Converte o responsável e a etapa/pipeline do portal para o HubSpot e atualiza as propriedades do negócio (`dealname`, `amount`, `probabilidade_de_fechamento_customizada`, `previsao_de_fechamento`, `pipeline`, `dealstage`, `hubspot_owner_id`).
 2. Com `empresaIdPortal` preenchido e uma empresa já ligada a esse UUID no HubSpot: consulta `GET /empresas/{empresaId}` no portal e atualiza `name` e `nome_fantasia`. Sem empresa ligada ainda, pula com um aviso em vez de falhar.
 3. Com `contatoIdPortal` preenchido e um contato já ligado a esse UUID no HubSpot: consulta `GET /contatos/{contatoId}` no portal e atualiza `firstname`, `phone`, `email` e `hubspot_owner_id`. Sem contato ligado ainda, pula com um aviso.
 
@@ -140,7 +140,7 @@ Input fields a configurar: `uuidNegocio`, `tituloPortal`, `valorPortal`, `probab
 | Negócio | `id` | `id_do_portal_de_vendas` | gravado na criação |
 | Negócio | `titulo` | `dealname` | |
 | Negócio | `valor` | `amount` | texto `1500.00` para número |
-| Negócio | `probabilidade` | `hs_forecast_probability` | `60.00` para `0.6` |
+| Negócio | `probabilidade` | `probabilidade_de_fechamento_customizada` | `50.00` para a opção `p_50` (produção) ou `50` (teste); valor fora de 0, 5, 20, 50, 70, 90 e 100 para a ação |
 | Negócio | `previsaoFechamento` | `previsao_de_fechamento` | `AAAA-MM-DD` |
 | Negócio | `funilId` | `pipeline` | de-para de `AMBIENTES` invertido |
 | Negócio | `etapaId` | `dealstage` | de-para de `AMBIENTES` invertido |

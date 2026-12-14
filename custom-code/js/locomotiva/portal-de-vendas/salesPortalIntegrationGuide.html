@@ -527,7 +527,7 @@
     <tr><td>Contato</td><td>E-mail (<code>email</code>)</td><td><code>email</code></td><td>obrigatório, até 80 caracteres</td></tr>
     <tr><td>Negócio</td><td>Nome do negócio (<code>dealname</code>)</td><td><code>titulo</code></td><td>obrigatório, até 50 caracteres</td></tr>
     <tr><td>Negócio</td><td>Valor (<code>amount</code>)</td><td><code>valor</code></td><td>duas casas decimais (<code>1500.00</code>)</td></tr>
-    <tr><td>Negócio</td><td>Probabilidade (<code>hs_forecast_probability</code>)</td><td><code>probabilidade</code></td><td>HubSpot de 0 a 1, portal de 0 a 100 com duas casas (<code>0.5</code> vira <code>50.00</code>); o portal só aceita 0, 5, 20, 50, 70, 90 e 100</td></tr>
+    <tr><td>Negócio</td><td>Probabilidade de fechamento (<code>probabilidade_de_fechamento_customizada</code>)</td><td><code>probabilidade</code></td><td>Lista de seleção com as mesmas opções do portal: 0, 5, 20, 50, 70, 90 e 100. A opção 50 vira <code>50.00</code> no portal</td></tr>
     <tr><td>Negócio</td><td>Previsão de fechamento (<code>previsao_de_fechamento</code>)</td><td><code>previsaoFechamento</code></td><td>data <code>AAAA-MM-DD</code></td></tr>
     <tr><td>Negócio</td><td>Pipeline e etapa</td><td><code>funilId</code> e <code>etapaId</code></td><td>tabela de etapas abaixo</td></tr>
     <tr><td>Todos</td><td>ID do registro (<code>hs_object_id</code>)</td><td><code>idExterno</code></td><td>só na criação</td></tr>
@@ -538,7 +538,7 @@
     <tr><th>Objeto</th><th>Portal</th><th>HubSpot</th><th>Regra</th></tr>
     <tr><td>Negócio</td><td><code>titulo</code></td><td>Nome do negócio</td><td>obrigatório</td></tr>
     <tr><td>Negócio</td><td><code>valor</code></td><td>Valor</td><td><code>1500.00</code> vira o número 1500</td></tr>
-    <tr><td>Negócio</td><td><code>probabilidade</code></td><td>Probabilidade</td><td><code>60.00</code> vira <code>0.6</code></td></tr>
+    <tr><td>Negócio</td><td><code>probabilidade</code></td><td>Probabilidade de fechamento</td><td><code>50.00</code> vira a opção 50</td></tr>
     <tr><td>Negócio</td><td><code>previsaoFechamento</code></td><td>Previsão de fechamento</td><td>data <code>AAAA-MM-DD</code>; outro formato gera erro</td></tr>
     <tr><td>Negócio</td><td><code>funilId</code> e <code>etapaId</code></td><td>Pipeline e etapa</td><td>tabela de etapas abaixo</td></tr>
     <tr><td>Negócio e contato</td><td><code>responsavelId</code></td><td>Proprietário</td><td>veja <a href="#responsaveis">Responsáveis</a></td></tr>
@@ -607,9 +607,9 @@
       <td>Criar o negócio em uma etapa aberta.</td>
     </tr>
     <tr>
-      <td>Probabilidade fora das opções do portal (por exemplo, 60%)</td>
-      <td>O portal recusa o negócio com a mensagem "Opção inválida para probabilidade". A empresa e o contato já criados ficam vinculados.</td>
-      <td>Usar 0, 5, 20, 50, 70, 90 ou 100% no HubSpot e reinscrever o negócio no workflow. A empresa e o contato são reaproveitados.</td>
+      <td>Probabilidade de fechamento com uma opção que o portal não tem (só acontece se alguém criar uma opção nova no HubSpot)</td>
+      <td>A ação para antes de enviar qualquer registro ao portal, com a mensagem "Probabilidade do negócio fora das opções do portal".</td>
+      <td>Escolher 0, 5, 20, 50, 70, 90 ou 100 no negócio e reinscrevê-lo no workflow.</td>
     </tr>
     <tr>
       <td>O portal criou o registro, mas o identificador não chegou a ser gravado no HubSpot</td>
