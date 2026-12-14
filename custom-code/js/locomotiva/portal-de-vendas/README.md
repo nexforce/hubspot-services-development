@@ -167,16 +167,18 @@ Código de vendedor do portal → ID do owner no HubSpot, por ambiente, repetido
 
 | Ambiente | Vendedores no mapa | Owner padrão |
 | --- | --- | --- |
-| Produção | 34 dos 62 vendedores da planilha (os que têm owner ativo na conta) | João, ID `93240718` |
+| Produção | 41 dos 119 vendedores da planilha SA3 (os que têm owner ativo na conta; o mesmo owner pode ter dois códigos) | João, ID `93240718` |
 | Homologação (conta de teste) | 1, código `"000126"` (owner `106561208`, domínio userfunction.com.br) | Jorge, ID `80323987` |
 
-Os 28 vendedores da planilha sem owner ativo na conta de produção ficam fora do mapa e caem no owner padrão. O mapa foi gerado cruzando os e-mails da planilha de vendedores com a API de owners de cada conta em 8/12/2026; vendedor que ganhar owner no HubSpot depois disso precisa de uma linha nova.
+Os 78 vendedores da planilha sem owner ativo na conta de produção ficam fora do mapa e caem no owner padrão. O mapa de produção foi gerado em 14/12/2026 cruzando os e-mails da planilha SA3 (códigos `a3_cod` do portal, no formato `000xxx`) com a API de owners da conta; o de homologação, em 8/12/2026. Vendedor com mais de um e-mail na planilha usa o owner do primeiro e-mail. Vendedor que ganhar owner no HubSpot depois disso precisa de uma linha nova.
+
+A versão de 8/12/2026 do mapa de produção usava códigos de outra planilha (`002443`, `005602`, `008300` e outros), que não existem no portal. Com ela, nenhum vendedor era reconhecido e todos caíam no owner padrão.
 
 ### Riscos
 
 - **Loop com a parte 1:** o negócio criado aqui dispara o workflow da parte 1 (gatilho: criação de negócio). Como o negócio já nasce com `id_do_portal_de_vendas` preenchido, a parte 1 termina como `ignorado` e não cria nada no portal, mas recomenda-se também adicionar um filtro de inscrição no workflow da parte 1: "`id_do_portal_de_vendas` não é conhecido".
 - **Erro nas ações da parte 2:** as três ações (`resolveDealFromSalesPortal.js`, `syncDealFromSalesPortal.js`, `createDealFromSalesPortal.js`) registram a mensagem legível no log e terminam com falha, então a ação aparece como falha no histórico do workflow, com o motivo. Nenhuma devolve `status: erro` como se fosse um resultado normal: antes da correção, um erro na verificação devolvia `negocioExiste` falso e mandava o caso para a criação.
-- **Mapa de responsáveis desatualizado:** o mapa é uma foto de 8/12/2026. Vendedor que ganhar owner no HubSpot depois disso cai no owner padrão até alguém acrescentar a linha dele no código.
+- **Mapa de responsáveis desatualizado:** o mapa de produção é uma foto de 14/12/2026. Vendedor que ganhar owner no HubSpot depois disso cai no owner padrão até alguém acrescentar a linha dele no código.
 - **Etapa do portal sem correspondência no HubSpot:** a integração para com erro, sem criar nem atualizar.
 - **Plano do HubSpot:** o gatilho por webhook exige Professional ou Enterprise; não conferido para a conta da Locomotiva.
 - **E-mail do contato sobrescrito na atualização:** `syncDealFromSalesPortal.js` atualiza o `email` do contato a partir do portal. Trocar o e-mail de um contato no HubSpot pode ter efeitos colaterais (listas, automações, correspondência de outros workflows) fora do escopo desta ação.

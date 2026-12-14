@@ -580,11 +580,11 @@
   <h2>Responsáveis (proprietários)</h2>
   <p>O portal identifica o vendedor por um código de 6 dígitos com zeros à esquerda (exemplo: <code>000126</code>). A integração converte esse código no proprietário correspondente do HubSpot, no negócio e no contato. A empresa não recebe proprietário.</p>
   <ul>
-    <li>A tabela de conversão foi montada em 08/12/2026, cruzando a planilha de vendedores da Locomotiva com os usuários ativos do HubSpot.</li>
-    <li>Em produção, 34 dos 62 vendedores da planilha estão na tabela. Os outros 28 não tinham usuário ativo no HubSpot nessa data.</li>
+    <li>A tabela de conversão de produção foi montada em 14/12/2026, cruzando a planilha de vendedores do portal (SA3) com os usuários ativos do HubSpot.</li>
+    <li>Em produção, 41 dos 119 vendedores da planilha estão na tabela. Os outros 78 não tinham usuário ativo no HubSpot nessa data.</li>
     <li>Código vazio ou fora da tabela recebe o <strong>proprietário padrão</strong> definido para a conta.</li>
   </ul>
-  <div class="note"><strong>Vendedor novo no HubSpot não entra sozinho na tabela.</strong> Quem ganhar usuário no HubSpot depois de 08/12/2026 continua caindo no proprietário padrão até a tabela ser atualizada. Avise o time de implantação quando isso acontecer.</div>
+  <div class="note"><strong>Vendedor novo no HubSpot não entra sozinho na tabela.</strong> Quem ganhar usuário no HubSpot depois de 14/12/2026 continua caindo no proprietário padrão até a tabela ser atualizada. Avise o time de implantação quando isso acontecer.</div>
 </section>
 
 <section id="erros">
