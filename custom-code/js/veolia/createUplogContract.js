@@ -260,7 +260,7 @@ exports.main = async (event) => {
     }
     logInfo(
       "main",
-      `contrato criado na Uplog (HTTP ${result.httpStatus}, id ${result.interpreted.recordId || "-"}, data.status ${result.interpreted.status ?? "-"})`,
+      `contrato criado na Uplog (HTTP ${result.httpStatus}, data.status ${result.interpreted.status ?? "-"})`,
     );
     logInfo("main", `Uplog OK. unidade=${unit} gerador=true contrato=true locais=${siteCount}`);
 
