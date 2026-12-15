@@ -1,8 +1,8 @@
 """
 Cria no parceiro novo uma nota que cita o registro anterior, desqualificado.
-Cliente: ecom | Workflow de contato 1953103279, actions 70 e 79 (mesmo código) | Secret: ACCESS_TOKEN_HUBSPOT
+Cliente: ecom | Workflow de contato 1953103279, action 79 | Secret: ACCESS_TOKEN_HUBSPOT
 Entradas: unqualifiedId (saída da action 69) e hs_object_id (Parceiro associado ao contato criado por último).
-Saída: reason (texto), que começa com CREATED ou FAILED.
+Saídas: houve_erro (booleano: a nota não foi criada) e reason (texto), que começa com CREATED ou FAILED.
 """
 import os
 import time
@@ -37,6 +37,7 @@ def create_note(partner_id, note_text, hubspot_token):
 
 
 def main(event):
+    has_error = False
     try:
         input_fields = (event or {}).get("inputFields") or {}
         disqualified_partner_id = str(input_fields.get("unqualifiedId") or "").strip()
@@ -54,7 +55,8 @@ def main(event):
         note_id = create_note(new_partner_id, note_text, os.environ["ACCESS_TOKEN_HUBSPOT"])
         reason = f"CREATED | nota {note_id} no parceiro {new_partner_id}"
     except Exception as error:
+        has_error = True
         reason = f"FAILED | {type(error).__name__}: {error}"
 
     print(reason)
-    return {"outputFields": {"reason": reason}}
+    return {"outputFields": {"houve_erro": has_error, "reason": reason}}

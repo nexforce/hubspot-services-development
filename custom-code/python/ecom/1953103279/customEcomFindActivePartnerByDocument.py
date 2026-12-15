@@ -2,8 +2,8 @@
 Procura parceiro em aberto (fora de Desqualificado) com o mesmo CPF ou CNPJ do formulário.
 Cliente: ecom | Workflow de contato 1953103279, action 56 | Secret: ACCESS_TOKEN_HUBSPOT
 Entrada: cpf_ou_cnpj_do_parceiro.
-Saídas: documentType (enumeração CNPJ ou CPF), isActivePartner (booleano) e reason (texto), que começa com:
-  FOUND, NOT_FOUND, INVALID_DOCUMENT (nada foi procurado) ou FAILED (a busca falhou: não criar parceiro).
+Saídas: documentType (enumeração CNPJ ou CPF), isActivePartner (booleano), houve_erro (booleano: a busca falhou, não
+  criar parceiro) e reason (texto), que começa com FOUND, NOT_FOUND, INVALID_DOCUMENT (nada foi procurado) ou FAILED.
 """
 import os
 import re
@@ -67,6 +67,7 @@ def search_open_partners(document_variants, hubspot_token):
 def main(event):
     document_type = None
     partner_ids = []
+    has_error = False
     try:
         input_fields = (event or {}).get("inputFields") or {}
         raw_document = str(input_fields.get("cpf_ou_cnpj_do_parceiro") or "").strip()
@@ -80,10 +81,11 @@ def main(event):
             )
             reason = f"FOUND | parceiro {', '.join(partner_ids)}" if partner_ids else "NOT_FOUND | nenhum parceiro em aberto"
     except Exception as error:
+        has_error = True
         reason = f"FAILED | {type(error).__name__}: {error}"
 
     print(reason)  # nunca registrar o documento nem o token
-    output_fields = {"isActivePartner": bool(partner_ids), "reason": reason}
+    output_fields = {"isActivePartner": bool(partner_ids), "houve_erro": has_error, "reason": reason}
     if document_type:
         output_fields["documentType"] = document_type
     return {"outputFields": output_fields}
