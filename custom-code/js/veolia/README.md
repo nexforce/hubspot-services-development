@@ -50,7 +50,7 @@ Uma action de custom code por arquivo, nesta ordem no workflow:
 O HubSpot nao deixa uma action importar codigo de outra. Por isso
 `createUplogGenerator.js` e `createUplogContract.js` tem copias iguais de:
 
-- `loginToUplog`, `interpretUplogResponse` e `postUplog`;
+- `loginToUplog`, `interpretUplogResponse`, `isAuthenticationFailure` e `postUplog`;
 - `UPLOG_ENVIRONMENT`, `ENV_CONFIG` e `UNIT_BASE_URL`.
 
 Toda mudanca num desses trechos precisa ser feita nos dois arquivos. As chaves de
@@ -88,7 +88,8 @@ Em producao, as actions 2 e 3 trocam as secrets de homologacao pelas `_PROD_` e
 | Gerador | `POST {baseUrl}/wp-json/api/v11/gerador` |
 | Contrato | `POST {baseUrl}/wp-json/api/v11/contrato` |
 | Sucesso | `response` truthy: `true` ou o id numerico do registro criado |
-| Erro | corpo com `response: false`, mais `code`, `message` e `data.status` |
+| Erro de cadastro | HTTP 401 com `code` proprio (ex.: `CI01`), `message` e `data.status`, sem `response` |
+| Token recusado | HTTP 403 com `code` `jwt_auth_*` |
 | Credenciais | login unico por ambiente (hom/prod), base URL por unidade, em secrets |
 
 As actions 2 e 3 fazem cada uma o proprio login. O token nao passa de uma action
@@ -100,11 +101,29 @@ obrigatorio) depende deles.
 ### Exemplo de resposta
 
 ```json
-{ "response": false, "code": "123", "message": "...", "data": { "status": 400 } }
+{ "code": "CI01", "message": "Código do cadastro de CNPJ não encontrado.", "data": { "status": "401" } }
 ```
 
-No endpoint de contrato, confirmado em teste de homologacao, o sucesso aparece com
-`response` como o id numerico do registro criado na Uplog, nao o booleano `true`:
+A Uplog usa HTTP 401 para erro de cadastro, nao para falha de login. O codigo separa
+os dois casos pelo `code`: so `jwt_auth_*`, ou 401/403 sem `code`, conta como token
+recusado e refaz o login.
+
+#### Codigos de erro vistos em homologacao (2026-12-15)
+
+| Codigo | Mensagem da Uplog | O que conferir |
+| --- | --- | --- |
+| `CI01` | Código do cadastro de CNPJ não encontrado | `codigo_da_unidade_da_veolia` do negocio (ver "Codigo da unidade") |
+| `C02` | Código de cliente não encontrado | o gerador precisa existir antes, com o mesmo `codigo_cliente` |
+| `GI02` | Código de cliente já cadastrado | ja existe gerador com esse `codigo_cliente` |
+| `CI04` | CEP fora do padrão | CEP do local indicado na mensagem |
+| `CI07` | Código de resíduo não encontrado | `codigo_do_residuo` do item de linha; `01.01.02` existe em Floripa e nao existe em Alagoas |
+| `CI08` | Erro ao cadastrar contrato | visto com uma frequencia fora da lista da Uplog |
+
+A Uplog aceita sem erro `status` desconhecido, e-mail invalido no local de fatura,
+`codigoContrato` vazio ou repetido e contrato sem local de coleta.
+
+No endpoint de contrato, o sucesso ja apareceu em homologacao com `response` como o
+id numerico do registro criado e, nos testes de 2026-12-15, como o booleano `true`:
 
 ```json
 { "data": { "status": "200" }, "response": 20840 }
@@ -131,6 +150,19 @@ unidade, a action 1 para com `UNIT_NOT_RESOLVED` e nada e enviado.
 O `codigoCnpj` enviado ao contrato vem de `codigo_da_unidade_da_veolia`, conforme o
 de/para. Apenas o roteamento usa `unidade_de_atendimento`.
 
+### Codigo da unidade (`codigoCnpj`)
+
+Apesar do nome, `codigoCnpj` nao recebe um CNPJ: recebe o campo `codigo` do cadastro
+de CNPJ da Uplog. Com o CNPJ, vazio ou com o codigo da outra unidade, a Uplog responde
+`CI01`. Os valores em homologacao, lidos de `GET {baseUrl}/wp-json/api/v11/lista-cadastro-cnpj`:
+
+| Unidade | `codigo_da_unidade_da_veolia` |
+| --- | --- |
+| `floripa` | `39602` |
+| `alagoas` | `01602` (com o zero na frente; `1602` e recusado) |
+
+Confirmar os valores de producao na mesma consulta antes de ligar em producao.
+
 ## De/para implementado
 
 Toda a montagem fica em `buildUplogPayloads.js`.
@@ -150,7 +182,7 @@ Toda a montagem fica em `buildUplogPayloads.js`.
 | Origem no HubSpot | Campo na Uplog | Observacao |
 | --- | --- | --- |
 | `codigo_cliente` | `codigoCliente` | mesmo valor do gerador (decisao confirmada) |
-| `codigo_da_unidade_da_veolia` | `codigoCnpj` | |
+| `codigo_da_unidade_da_veolia` | `codigoCnpj` | codigo do cadastro na Uplog, nao o CNPJ; ver "Codigo da unidade" |
 | `hs_object_id` | `codigoContrato` | id do negocio; ver pendencias |
 | contato `firstname` (senao `lastname`, senao `email`) | `nome` | contato do negocio |
 | contato `email` | `email` | |
@@ -165,7 +197,7 @@ Toda a montagem fica em `buildUplogPayloads.js`.
 | `endereco` | `codigoLocal` | |
 | `titulo` | `titulo` | |
 | `e_mail_de_contato` | `email` | |
-| Empresa `billingpostalcode` | `cep` | CEP da empresa associada; so digitos, via `onlyDigits` (`88000-000` vira `88000000`) |
+| `billingpostalcode` | `cep` | CEP de cobranca do proprio negocio, nao da empresa; so digitos, via `onlyDigits` (`88000-000` vira `88000000`) |
 | `logadouro` | `logradouro` | nomes diferentes de proposito: o payload usa `logradouro` |
 | `numero` | `numero` | convertido para numero; vazio ou nao numerico vira `0` |
 | `complemento` | `complemento` | |
@@ -243,11 +275,10 @@ Todas acontecem antes de qualquer envio para a Uplog.
 | --- | --- |
 | `MISSING_HUBSPOT_TOKEN` | secret `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` ausente |
 | `MISSING_DEAL_ID` | evento sem id de negocio |
-| `HUBSPOT_READ_FAILED` | falha ao ler o negocio, contato, empresa, locais ou itens de linha |
+| `HUBSPOT_READ_FAILED` | falha ao ler o negocio, contato, locais ou itens de linha |
 | `UNIT_MAP_EMPTY` | `UNIT_MAP` no codigo esta vazio |
 | `UNIT_NOT_RESOLVED` | `unidade_de_atendimento` vazia ou fora do `UNIT_MAP` |
 | `MISSING_CONTACT` | negocio sem contato associado |
-| `MISSING_COMPANY` | negocio sem empresa associada |
 | `MISSING_COLLECTION_SITES` | negocio sem local de coleta associado |
 | `MISSING_DOCUMENT` | negocio sem `cpf` e sem `cnpj` |
 | `INVALID_LINE_ITEMS` | item de linha sem `codigo_do_residuo` ou com `frequencia_coleta` fora do mapa |
@@ -266,10 +297,10 @@ os locais, com o id e o nome de cada item, para corrigir tudo de uma vez.
 | `MISSING_PAYLOAD` | payload da action 1 chegou vazio | nao |
 | `INVALID_PAYLOAD` | payload da action 1 nao e um JSON valido | nao |
 | `UPLOG_LOGIN_FAILED` | login recusado | nao, erro de credencial |
-| `UPLOG_UNAUTHORIZED` | 401 depois de reautenticar | reautentica uma vez |
+| `UPLOG_UNAUTHORIZED` | token recusado (`jwt_auth_*`, ou 401/403 sem `code`) depois de reautenticar | reautentica uma vez |
 | `UPLOG_TRANSIENT_EXHAUSTED` | 429 ou 5xx apos 3 tentativas | 3 tentativas com backoff |
-| `UPLOG_GENERATOR_FAILED` | gerador com `response` falsy (action 2) | nao |
-| `UPLOG_CONTRACT_FAILED` | contrato com `response` falsy (action 3) | nao |
+| `UPLOG_GENERATOR_FAILED` | gerador com `response` falsy ou ausente (action 2); a mensagem traz o `code` da Uplog, ex.: `GI02` | nao |
+| `UPLOG_CONTRACT_FAILED` | contrato com `response` falsy ou ausente (action 3); a mensagem traz o `code` da Uplog, ex.: `CI01` | nao |
 
 Action 2 verde e action 3 vermelha e uma falha parcial: o gerador ja existe na
 Uplog, mas o contrato nao. Esse caso precisa de acompanhamento manual, porque nao
@@ -284,9 +315,8 @@ Cada etapa que da certo grava uma linha no historico da action, no formato
 | Action | Funcao | O que registra |
 | --- | --- | --- |
 | 1 | `main` | inicio, com id do negocio, e unidade resolvida |
-| 1 | `fetchDeal` | negocio lido e value de `unidade_de_atendimento` |
+| 1 | `fetchDeal` | negocio lido, value de `unidade_de_atendimento` e se `billingpostalcode` veio preenchido |
 | 1 | `fetchPrimaryContact` | id do contato usado (primario ou primeiro da lista) |
-| 1 | `fetchCompanyPostalCode` | id da empresa usada e se `billingpostalcode` veio preenchido |
 | 1 | `fetchLineItemsByIds` | quantos itens de linha foram lidos em lote |
 | 1 | `fetchCollectionSites` | quantos locais de coleta e quantos itens de linha por local |
 | 1 | `buildGeneratorPayload` | tipo do documento (cpf/cnpj) e quantidade de digitos |
@@ -294,13 +324,15 @@ Cada etapa que da certo grava uma linha no historico da action, no formato
 | 1 | `serializeOutput` | tamanho de cada payload em caracteres |
 | 2 e 3 | `main` | inicio, com unidade e ambiente (`hom`/`prod`) |
 | 2 e 3 | `loginToUplog` | login OK com o status HTTP |
-| 2 e 3 | `postUplog` | status HTTP de cada tentativa, nova tentativa por 429/5xx e reautenticacao por 401 |
-| 2 | `main` | gerador criado, com status e id devolvido pela Uplog (`-` quando ela devolve so `true`) |
+| 2 e 3 | `postUplog` | status HTTP de cada tentativa, nova tentativa por 429/5xx e reautenticacao por token recusado |
+| 2 | `main` | payload do gerador e gerador criado, com status e id devolvido pela Uplog (`-` quando ela devolve so `true`) |
 | 3 | `main` | payload do contrato, contrato criado (com o id da Uplog) e linha final `Uplog OK` |
 
-Nenhum log imprime token, senha, cpf, cnpj, e-mail, telefone ou endpoint: so ids do
-HubSpot, contagens, status e o nome da etapa (`gerador` ou `contrato`). O payload do
-contrato, registrado pela action 3, contem os dados do contrato.
+Nenhum log imprime token, senha ou endpoint. As actions 2 e 3 registram o payload
+completo que enviam, entao o historico do workflow mostra o cpf ou cnpj do gerador
+(action 2) e o nome, e-mail, telefone e enderecos do contrato (action 3). Os demais
+logs trazem so ids do HubSpot, contagens, status e o nome da etapa (`gerador` ou
+`contrato`).
 
 ## Secrets
 
@@ -309,7 +341,7 @@ duas unidades, por isso usuario e senha nao tem recorte de unidade.
 
 | Secret | Action | Uso |
 | --- | --- | --- |
-| `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` | 1 | leitura do negocio, contato, empresa, locais e itens de linha |
+| `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` | 1 | leitura do negocio, contato, locais e itens de linha |
 | `UPLOG_HOMOLOGACAO_USERNAME` | 2 e 3 | usuario da Uplog, homologacao |
 | `UPLOG_HOMOLOGACAO_PASSWORD` | 2 e 3 | senha da Uplog, homologacao |
 | `UPLOG_PROD_USERNAME` | 2 e 3 | usuario da Uplog, producao |
@@ -329,9 +361,8 @@ e 3, elas nao sao usadas.
   README registrava `record_type_id` como decisao confirmada com o consultor, e o
   codigo foi trocado para `hs_object_id` sem registro da decisao. Confirmar com o
   consultor qual dos dois a Uplog espera.
-- **Contato e empresa usados sao os primeiros da lista.** A leitura de associacoes
-  v3 nao traz o rotulo de primario, entao na pratica vale o primeiro contato e a
-  primeira empresa associados ao negocio.
+- **Contato usado e o primeiro da lista.** A leitura de associacoes v3 nao traz o
+  rotulo de primario, entao na pratica vale o primeiro contato associado ao negocio.
 - **Local de coleta usa o contato do negocio.** Nesta fase o `email` do local de
   coleta reaproveita o e-mail do contato do negocio.
 - **Idempotencia na Uplog.** O HubSpot nao grava marcador de "ja enviado" e o
@@ -346,7 +377,7 @@ e 3, elas nao sao usadas.
 1. Confira que o workflow 1922904599 (versao antiga) esta desligado.
 2. Cole cada arquivo na action correspondente do workflow 1952375726, com
    `UPLOG_ENVIRONMENT = "hom"` nas actions 2 e 3.
-3. Em um negocio de teste com contato, empresa, local de coleta e itens de linha,
+3. Em um negocio de teste com contato, `billingpostalcode`, local de coleta e itens de linha,
    mude `gatilho_integracao_uplog` para "Sim".
 4. No historico do workflow, confira as tres actions em verde e os logs de cada uma.
 5. No painel da Uplog, confira o gerador e o contrato novos.

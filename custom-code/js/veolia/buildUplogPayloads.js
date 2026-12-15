@@ -3,7 +3,7 @@
 // Workflow de negocio 1922904599 ([DEV] Integracao UPLOG). Esta action roda primeiro,
 // antes de createUplogGenerator.js (action 2) e createUplogContract.js (action 3).
 //
-// O que faz: le no HubSpot o negocio, o contato, a empresa, os locais de coleta e os
+// O que faz: le no HubSpot o negocio, o contato, os locais de coleta e os
 // itens de linha de cada local; resolve a unidade pela propriedade
 // unidade_de_atendimento; e monta os payloads do gerador e do contrato. Nao chama a
 // Uplog. Se faltar dado obrigatorio, a action falha e as actions 2 e 3 nao enviam nada.
@@ -13,7 +13,7 @@
 // portal). O codigoCnpj do contrato continua vindo de codigo_da_unidade_da_veolia.
 //
 // Secret usada (nome, valor nunca no codigo):
-//   HUBSPOT_TOKEN_PRODUCAO_VEOLIA (leitura do negocio, contato, empresa e locais de coleta)
+//   HUBSPOT_TOKEN_PRODUCAO_VEOLIA (leitura do negocio, contato e locais de coleta)
 //
 // Campos de entrada: nenhum. O id do negocio vem do evento.
 // Campos de saida (todos string), usados como entrada pelas actions 2 e 3:
@@ -57,11 +57,10 @@ const DEAL_PROPERTIES = [
   "bairro",
   "cidade",
   "estado_regiao",
+  "billingpostalcode",
 ];
 
 const CONTACT_PROPERTIES = ["firstname", "lastname", "email", "phone"];
-
-const COMPANY_PROPERTIES = ["billingpostalcode"];
 
 // Objeto customizado "Locais de Coleta" (objectTypeId confirmado na live do portal).
 const COLLECTION_SITE_OBJECT_TYPE_ID = "2-71880835";
@@ -270,7 +269,7 @@ async function fetchDeal(dealId, token) {
   const properties = deal.properties || {};
   logInfo(
     "fetchDeal",
-    `negocio ${dealId} lido; ${ROUTING_PROPERTY}='${properties[ROUTING_PROPERTY] || ""}'`,
+    `negocio ${dealId} lido; ${ROUTING_PROPERTY}='${properties[ROUTING_PROPERTY] || ""}'; billingpostalcode preenchido=${properties.billingpostalcode ? "sim" : "nao"}`,
   );
   return properties;
 }
@@ -307,29 +306,6 @@ async function fetchPrimaryContact(dealId, token) {
     `contato ${contactId} lido (${primary ? "marcado como primario" : "primeiro da lista"}, ${results.length} contato(s) associado(s))`,
   );
   return contact.properties || {};
-}
-
-async function fetchCompanyPostalCode(dealId, token) {
-  const associations = await hubspotFetch(
-    `/crm/v3/objects/deals/${dealId}/associations/companies`,
-    token,
-  );
-  const results = (associations && associations.results) || [];
-  if (results.length === 0) {
-    throw new UplogError(
-      "MISSING_COMPANY",
-      `negocio ${dealId} sem empresa associada. Associe a empresa ao negocio antes de enviar para a Uplog.`,
-    );
-  }
-  const companyId = results[0].toObjectId || results[0].id;
-  const query = new URLSearchParams({ properties: COMPANY_PROPERTIES.join(",") });
-  const company = await hubspotFetch(`/crm/v3/objects/companies/${companyId}?${query}`, token);
-  const postalCode = (company.properties && company.properties.billingpostalcode) || "";
-  logInfo(
-    "fetchCompanyPostalCode",
-    `empresa ${companyId} lida (${results.length} empresa(s) associada(s)); billingpostalcode preenchido=${postalCode ? "sim" : "nao"}`,
-  );
-  return postalCode;
 }
 
 async function fetchLineItemIdsForSite(siteId, token) {
@@ -432,7 +408,7 @@ function buildGeneratorPayload(deal) {
   };
 }
 
-function buildContractPayload(deal, contact, companyPostalCode, collectionSites) {
+function buildContractPayload(deal, contact, collectionSites) {
   // codigoCliente reutiliza o mesmo valor do gerador (decisao confirmada).
   const contactName = firstNonEmpty(contact.firstname, contact.lastname, contact.email);
 
@@ -464,7 +440,7 @@ function buildContractPayload(deal, contact, companyPostalCode, collectionSites)
       titulo: deal.titulo || "",
       email: deal.e_mail_de_contato || "",
       // CEP so com digitos: o HubSpot guarda com traco (ex.: 88000-000), a Uplog espera 88000000.
-      cep: onlyDigits(companyPostalCode),
+      cep: onlyDigits(deal.billingpostalcode),
       logradouro: deal.logadouro || "",
       numero: Number(deal.numero) || 0,
       complemento: deal.complemento || "",
@@ -536,11 +512,10 @@ exports.main = async (event) => {
     logInfo("main", `unidade resolvida=${unit}`);
 
     const contact = await fetchPrimaryContact(dealId, token);
-    const companyPostalCode = await fetchCompanyPostalCode(dealId, token);
     const collectionSites = await fetchCollectionSites(dealId, token);
 
     const generatorPayload = buildGeneratorPayload(deal);
-    const contractPayload = buildContractPayload(deal, contact, companyPostalCode, collectionSites);
+    const contractPayload = buildContractPayload(deal, contact, collectionSites);
 
     const outputFields = {
       uplog_unidade: unit,

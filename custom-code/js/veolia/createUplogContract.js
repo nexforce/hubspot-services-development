@@ -26,7 +26,7 @@
 // Runtime: Node 24, CommonJS. Usa fetch nativo.
 //
 // O login e o envio com nova tentativa (loginToUplog, interpretUplogResponse,
-// postUplog), UPLOG_ENVIRONMENT, ENV_CONFIG e UNIT_BASE_URL sao copias dos de
+// isAuthenticationFailure, postUplog), UPLOG_ENVIRONMENT, ENV_CONFIG e UNIT_BASE_URL sao copias dos de
 // createUplogGenerator.js: uma mudanca em qualquer um deles precisa ser feita nos dois
 // arquivos.
 
@@ -70,7 +70,8 @@ class UplogError extends Error {
 }
 
 // Log de sucesso de cada etapa, no formato "[funcao] mensagem", seguido de uma linha
-// em branco. Nunca recebe token, senha, cpf, cnpj, e-mail, telefone ou endpoint.
+// em branco. Nunca recebe token, senha ou endpoint. Dados do cliente so aparecem no log
+// do payload enviado, em main.
 function logInfo(functionName, message) {
   console.log(`[${functionName}] ${message}\n`);
 }
@@ -167,8 +168,19 @@ function interpretUplogResponse(body) {
   };
 }
 
-// Executa um POST de negocio na Uplog. Reautentica UMA vez em 401, aplica backoff
-// em 429/5xx com no maximo 3 tentativas, e para sem loop em response:false.
+// Diz se a Uplog recusou o token. Ela devolve token invalido como HTTP 403 com code
+// jwt_auth_*, e erro de cadastro como HTTP 401 com code proprio (ex.: CI01, C02, GI02).
+// Por isso o status sozinho nao basta: um 401 com code proprio nao e falha de login.
+function isAuthenticationFailure(status, body) {
+  if (status !== 401 && status !== 403) {
+    return false;
+  }
+  const errorCode = body && body.code ? String(body.code) : "";
+  return errorCode === "" || errorCode.startsWith("jwt_auth_");
+}
+
+// Executa um POST de negocio na Uplog. Reautentica UMA vez quando o token e recusado,
+// aplica backoff em 429/5xx com no maximo 3 tentativas, e para sem loop em erro de cadastro.
 async function postUplog(credentials, path, payload, getToken, stepName) {
   let token = await getToken();
   let reauthenticated = false;
@@ -183,14 +195,6 @@ async function postUplog(credentials, path, payload, getToken, stepName) {
     });
 
     logInfo("postUplog", `${stepName} tentativa ${attempt}/${MAX_ATTEMPTS}: HTTP ${response.status}`);
-
-    if (response.status === 401 && !reauthenticated) {
-      logInfo("postUplog", `${stepName} recebeu 401; reautenticando uma vez`);
-      reauthenticated = true;
-      token = await getToken(true);
-      attempt = 0;
-      continue;
-    }
 
     if (isTransientStatus(response.status)) {
       if (attempt < MAX_ATTEMPTS) {
@@ -207,10 +211,17 @@ async function postUplog(credentials, path, payload, getToken, stepName) {
 
     const body = await response.json().catch(() => ({}));
 
-    if (response.status === 401) {
+    if (isAuthenticationFailure(response.status, body)) {
+      if (!reauthenticated) {
+        logInfo("postUplog", `${stepName} teve o token recusado (HTTP ${response.status}); reautenticando uma vez`);
+        reauthenticated = true;
+        token = await getToken(true);
+        attempt = 0;
+        continue;
+      }
       throw new UplogError(
         "UPLOG_UNAUTHORIZED",
-        `Uplog rejeitou a autenticacao (HTTP 401) apos reautenticar: ${body.code || ""} ${body.message || ""}`.trim(),
+        `Uplog rejeitou a autenticacao (HTTP ${response.status}) apos reautenticar: ${body.code || ""} ${body.message || ""}`.trim(),
       );
     }
 
