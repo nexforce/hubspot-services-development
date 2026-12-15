@@ -6,41 +6,118 @@ Scripts de custom code (Node.js) para a integracao do portal Veolia com a Uplog.
 
 Conta HubSpot **43565069**, plano **STANDARD**, **sem sandbox**. Por isso, a
 validacao da integracao acontece em homologacao da Uplog e no proprio portal de
-producao, com o workflow desligado ate a liberacao.
+producao.
 
 Direcao unica **HubSpot -> Uplog**. O HubSpot envia, a Uplog cria. Nada volta
-para o HubSpot: o resultado aparece apenas como output do workflow.
+para o HubSpot: o resultado aparece apenas no historico do workflow.
 
 O envio cria dois registros na Uplog, nesta ordem:
 
 1. **Gerador**, a partir dos dados cadastrais do negocio.
 2. **Contrato**, com o local de fatura, os locais de coleta e os residuos.
 
+## Workflow
+
+| Item | Valor |
+| --- | --- |
+| Workflow | 1952375726 ([DEV V2] Integracao UPLOG), objeto negocio |
+| Gatilho | `gatilho_integracao_uplog` = "Sim", com reinscricao ligada |
+| Workflow anterior | 1922904599 ([DEV] Integracao UPLOG), versao em uma action, desligado |
+
+Os dois workflows usam o mesmo gatilho. Nunca ligue os dois ao mesmo tempo, senao o
+gerador e o contrato sao enviados duas vezes.
+
+## Arquivos
+
+Uma action de custom code por arquivo, nesta ordem no workflow:
+
+| Ordem | Arquivo | O que faz | Descricao sugerida da action |
+| --- | --- | --- | --- |
+| 1 | `buildUplogPayloads.js` | le o HubSpot e monta os payloads, sem chamar a Uplog | Uplog 1/3: monta os payloads do gerador e do contrato |
+| 2 | `createUplogGenerator.js` | login na Uplog e envio do gerador | Uplog 2/3: faz login na Uplog e cria o gerador |
+| 3 | `createUplogContract.js` | login na Uplog e envio do contrato | Uplog 3/3: cria o contrato na Uplog |
+
+### Por que tres actions
+
+- A falha parcial fica visivel no historico: action 2 verde e action 3 vermelha
+  significa gerador criado sem contrato.
+- Cada action tem o proprio limite de tempo do HubSpot, entao uma Uplog lenta no
+  contrato nao derruba a leitura nem o gerador.
+- Mudanca no de/para mexe so na action 1; mudanca na API da Uplog, so na 2 e na 3.
+
+### Codigo copiado entre arquivos
+
+O HubSpot nao deixa uma action importar codigo de outra. Por isso
+`createUplogGenerator.js` e `createUplogContract.js` tem copias iguais de:
+
+- `loginToUplog`, `interpretUplogResponse` e `postUplog`;
+- `UPLOG_ENVIRONMENT`, `ENV_CONFIG` e `UNIT_BASE_URL`.
+
+Toda mudanca num desses trechos precisa ser feita nos dois arquivos. As chaves de
+`UNIT_BASE_URL` (`floripa`, `alagoas`) precisam bater com as de `UNIT_MAP` em
+`buildUplogPayloads.js`.
+
+## Como montar as actions no workflow
+
+| Action | Secrets | Campos de entrada | Campos de saida (string) |
+| --- | --- | --- | --- |
+| 1 `buildUplogPayloads.js` | `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` | nenhum | `uplog_unidade`, `uplog_payload_gerador`, `uplog_payload_contrato` |
+| 2 `createUplogGenerator.js` | `UPLOG_HOMOLOGACAO_USERNAME`, `UPLOG_HOMOLOGACAO_PASSWORD`, `UPLOG_FLORIPA_BASE_URL_HOMOLOGACAO`, `UPLOG_ALAGOAS_BASE_URL_HOMOLOGACAO` | `uplog_unidade` e `uplog_payload_gerador`, da action 1 | `uplog_gerador_id` (opcional) |
+| 3 `createUplogContract.js` | as mesmas da action 2 | `uplog_unidade` e `uplog_payload_contrato`, da action 1 | `uplog_contrato_id` (opcional) |
+
+Os nomes dos campos de entrada precisam ser exatamente os da tabela: o codigo le
+`event.inputFields.<nome>`. Os campos de saida precisam ser criados na action com
+esses nomes e o tipo string, senao o HubSpot descarta o valor devolvido. Os ids do
+gerador e do contrato tambem aparecem nos logs, por isso os campos de saida das
+actions 2 e 3 sao opcionais.
+
+Depois das actions 1 e 2, o workflow tem uma ramificacao pelo
+`hs_execution_state` da action anterior: so o valor `SUCCESS` segue. O codigo da
+action 3 nao confere se o gerador foi criado; essa garantia e da ramificacao, entao
+a action 3 so pode estar ligada ao caminho de sucesso da action 2.
+
+Em producao, as actions 2 e 3 trocam as secrets de homologacao pelas `_PROD_` e
+`_PRODUCAO`, e a constante `UPLOG_ENVIRONMENT` passa para `"prod"` nos dois arquivos.
+
 ## Integracao
 
 | Item | Valor |
 | --- | --- |
-| Login | `GET {baseUrl}/wp-json/jwt-auth/v1/token?username=...&password=...` |
+| Login | `POST {baseUrl}/wp-json/jwt-auth/v1/token` com JSON `{ username, password }` no corpo (GET com query string devolve 404) |
 | Autenticacao | `Authorization: Bearer <token>` nas chamadas de negocio |
 | Gerador | `POST {baseUrl}/wp-json/api/v11/gerador` |
 | Contrato | `POST {baseUrl}/wp-json/api/v11/contrato` |
-| Sucesso | corpo com `response: true` |
+| Sucesso | `response` truthy: `true` ou o id numerico do registro criado |
 | Erro | corpo com `response: false`, mais `code`, `message` e `data.status` |
 | Credenciais | login unico por ambiente (hom/prod), base URL por unidade, em secrets |
+
+As actions 2 e 3 fazem cada uma o proprio login. O token nao passa de uma action
+para outra porque um campo de saida fica visivel no historico do workflow.
 
 A Uplog e mantida por terceiro. Mudanca de contrato (campo novo, renomeado ou
 obrigatorio) depende deles.
 
-### Por que nem todo gerador vira contrato
+### Exemplo de resposta
 
-Se o gerador responder `response: false`, o script registra `code`, `message` e
-`data.status`, devolve erro e **nao** chama o contrato. O contrato so e criado
-depois de um gerador confirmado.
+```json
+{ "response": false, "code": "123", "message": "...", "data": { "status": 400 } }
+```
+
+No endpoint de contrato, confirmado em teste de homologacao, o sucesso aparece com
+`response` como o id numerico do registro criado na Uplog, nao o booleano `true`:
+
+```json
+{ "data": { "status": "200" }, "response": 20840 }
+```
+
+Por isso a checagem de sucesso e por valor truthy de `response`, e nao por igualdade
+estrita com `true`. O status HTTP e o `data.status` nao entram nessa checagem
+(decisao do operador).
 
 ### Roteamento por unidade
 
 O roteamento usa o **value interno** da propriedade `unidade_de_atendimento` do
-negocio, comparado com o mapa `UNIT_MAP` definido no proprio codigo:
+negocio, comparado com o mapa `UNIT_MAP` em `buildUplogPayloads.js`:
 
 ```
 floripa: "PMA Sul"
@@ -48,43 +125,21 @@ alagoas: "Serquip"
 ```
 
 Os values foram verificados na live do portal (a propriedade e uma enumeracao; a
-comparacao e pelo value interno, nao pelo label). Se o mapa estiver vazio, ou o
-value da propriedade nao casar com nenhuma unidade, o script para com erro claro
-de `UNIT_MAP_EMPTY` ou `UNIT_NOT_RESOLVED` e nao chama a Uplog.
+comparacao e pelo value interno, nao pelo label). Se o value nao casar com nenhuma
+unidade, a action 1 para com `UNIT_NOT_RESOLVED` e nada e enviado.
 
-O `codigoCnpj` enviado ao contrato continua vindo de `codigo_da_unidade_da_veolia`,
-conforme o de/para. Apenas o roteamento usa `unidade_de_atendimento`.
-
-### Exemplo de resposta
-
-```json
-{ "response": false }
-```
-
-```json
-{ "response": true, "code": "123", "message": "Operacao concluida", "data": { "status": 200 } }
-```
-
-No endpoint de contrato, confirmado em teste de homologacao, o sucesso aparece assim,
-com `response` como o id numerico do registro criado na Uplog, nao o booleano `true`:
-
-```json
-{ "data": { "status": "200" }, "response": 20840 }
-```
-
-O script considera sucesso qualquer valor "truthy" de `response` (booleano `true` ou
-um numero de id, por exemplo), e falha apenas quando `response` vem `false` (conforme
-documentado pela Uplog) ou ausente. Checagem por igualdade estrita com `true` foi
-removida porque não cobria o formato real do endpoint de contrato: o script reportava
-falha (`UPLOG_CONTRACT_FAILED`) mesmo com o contrato criado de verdade na Uplog.
+O `codigoCnpj` enviado ao contrato vem de `codigo_da_unidade_da_veolia`, conforme o
+de/para. Apenas o roteamento usa `unidade_de_atendimento`.
 
 ## De/para implementado
+
+Toda a montagem fica em `buildUplogPayloads.js`.
 
 ### Gerador
 
 | Origem no HubSpot | Campo na Uplog | Observacao |
 | --- | --- | --- |
-| `cpf` (senao `cnpj`) | `cnpjCpf` | sem formatacao (so digitos, via `onlyDigits`); se os dois estiverem vazios, erro `MISSING_DOCUMENT` |
+| `cpf` (senao `cnpj`) | `cnpjCpf` | so digitos, via `onlyDigits`; se os dois estiverem vazios, erro `MISSING_DOCUMENT` |
 | `veo_commercialname__c` | `razaoSocial` | |
 | `nome_fantasia` | `nomeFantasia` | |
 | `codigo_cliente` | `codigoCliente` | mesmo valor reaproveitado no contrato |
@@ -96,8 +151,8 @@ falha (`UPLOG_CONTRACT_FAILED`) mesmo com o contrato criado de verdade na Uplog.
 | --- | --- | --- |
 | `codigo_cliente` | `codigoCliente` | mesmo valor do gerador (decisao confirmada) |
 | `codigo_da_unidade_da_veolia` | `codigoCnpj` | |
-| `record_type_id` | `codigoContrato` | decisao confirmada |
-| contato `firstname` (senao `lastname`, senao `email`) | `nome` | contato primario do negocio |
+| `hs_object_id` | `codigoContrato` | id do negocio; ver pendencias |
+| contato `firstname` (senao `lastname`, senao `email`) | `nome` | contato do negocio |
 | contato `email` | `email` | |
 | contato `phone` | `telefone` | |
 | `status` | `status` | |
@@ -110,9 +165,9 @@ falha (`UPLOG_CONTRACT_FAILED`) mesmo com o contrato criado de verdade na Uplog.
 | `endereco` | `codigoLocal` | |
 | `titulo` | `titulo` | |
 | `e_mail_de_contato` | `email` | |
-| Empresa `billingpostalcode` | `cep` | decisao confirmada: CEP da empresa associada |
+| Empresa `billingpostalcode` | `cep` | CEP da empresa associada; so digitos, via `onlyDigits` (`88000-000` vira `88000000`) |
 | `logadouro` | `logradouro` | nomes diferentes de proposito: o payload usa `logradouro` |
-| `numero` | `numero` | |
+| `numero` | `numero` | convertido para numero; vazio ou nao numerico vira `0` |
 | `complemento` | `complemento` | |
 | `distrito` | `distrito` | |
 | `bairro` | `bairro` | |
@@ -127,10 +182,10 @@ falha (`UPLOG_CONTRACT_FAILED`) mesmo com o contrato criado de verdade na Uplog.
 | `hs_object_id` | `codigoLocal` | |
 | `titulo` | `titulo` | |
 | contato do negocio `email` | `email` | premissa: nesta fase reaproveita o contato do negocio |
-| `cep` | `cep` | |
+| `cep` | `cep` | so digitos, via `onlyDigits` (`57000-100` vira `57000100`) |
 | `distrito` | `distrito` | |
 | `logadouro` | `logradouro` | |
-| `numero` | `numero` | |
+| `numero` | `numero` | texto, como vem do HubSpot |
 | `complemento` | `complemento` | |
 | `bairro` | `bairro` | |
 | `cidade` | `cidade` | |
@@ -146,15 +201,14 @@ de `residuos`.
 
 | Origem no HubSpot (item de linha) | Campo na Uplog | Observacao |
 | --- | --- | --- |
-| `codigo_do_residuo` | `residuos[].codigoResiduo` | itens sem codigo sao ignorados |
-| `frequencia_coleta` | `residuos[].frequencia` | convertida para o codigo numerico da Uplog via `FREQUENCY_CODE_MAP` |
+| `codigo_do_residuo` | `residuos[].codigoResiduo` | obrigatorio; item sem codigo faz a action 1 falhar |
+| `frequencia_coleta` | `residuos[].frequencia` | convertida via `FREQUENCY_CODE_MAP`; valor fora do mapa faz a action 1 falhar |
 
 #### Mapeamento de frequencia (`FREQUENCY_CODE_MAP`)
 
-O valor interno de `frequencia_coleta` no HubSpot nao esta no padrao da Uplog, entao
-e convertido para o codigo numerico. As chaves do mapa sao **exatamente** os internal
-values da propriedade `frequencia_coleta` (`line_items`), com acento e caixa originais,
-comparadas por igualdade exata (sem normalizacao):
+As chaves do mapa sao **exatamente** os internal values da propriedade
+`frequencia_coleta` (`line_items`), com acento e caixa originais, comparadas por
+igualdade exata (sem normalizacao):
 
 | Internal value no HubSpot | Codigo Uplog | Significado |
 | --- | --- | --- |
@@ -163,167 +217,140 @@ comparadas por igualdade exata (sem normalizacao):
 | `Semanal` | `3,0` | semanal (padrao; dia da semana ainda nao detalhado) |
 | `Mensal` | `4,0` | mensal (padrao; dia do mes ainda nao detalhado) |
 
-Valores considerados por enquanto, definidos pelo consultor: `2` diario, `3,0`
-semanal, `4,0` mensal. O de/para preve tambem o codigo `5` (Sequencia), mas esse
-valor nao existe no enum atual da propriedade, por isso nao esta no mapa. Os demais
-valores do HubSpot sem equivalente (`Quinzenal`, `Bimestral`, `Trimestral`,
-`Semestral`, `Anual`, `Eventual`, `2 X ao Mes`, `Única`, `2x na semana`,
-`3x na semana`, `Emergencial`) ficam sem codigo (`""`) e sao registrados como
-"sem mapeamento" no log.
+O de/para preve tambem o codigo `5` (Sequencia), mas esse valor nao existe no enum
+atual da propriedade. Os demais valores do HubSpot (`Quinzenal`, `Bimestral`,
+`Trimestral`, `Semestral`, `Anual`, `Eventual`, `2 X ao Mes`, `Única`,
+`2x na semana`, `3x na semana`, `Emergencial`) nao tem codigo na Uplog: um item de
+linha com qualquer um deles faz a action 1 falhar com `INVALID_LINE_ITEMS`.
 
-## Ambiente
+## Tratamento de erro
 
-O ambiente (`hom` ou `prod`) e uma constante no codigo, `UPLOG_ENVIRONMENT`, no
-topo de `veoliaUplogSync.js`. Ele **nao** vem de variavel de ambiente: a troca
-entre homologacao e producao e feita manualmente no codigo, antes de colar o
-trecho no portal.
+Qualquer codigo abaixo faz a action falhar (lanca excecao). O HubSpot registra a
+execucao como falha, sem gravar campo de saida, e a ramificacao seguinte manda o
+negocio para o caminho de falha.
+
+A mensagem no painel de falha vem neste formato:
+
+```
+unidade=<floripa|alagoas|-> [gerador=false|contrato=false] [<codigo>] <mensagem>
+```
+
+### Action 1, `buildUplogPayloads.js`
+
+Todas acontecem antes de qualquer envio para a Uplog.
+
+| Codigo | Quando acontece |
+| --- | --- |
+| `MISSING_HUBSPOT_TOKEN` | secret `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` ausente |
+| `MISSING_DEAL_ID` | evento sem id de negocio |
+| `HUBSPOT_READ_FAILED` | falha ao ler o negocio, contato, empresa, locais ou itens de linha |
+| `UNIT_MAP_EMPTY` | `UNIT_MAP` no codigo esta vazio |
+| `UNIT_NOT_RESOLVED` | `unidade_de_atendimento` vazia ou fora do `UNIT_MAP` |
+| `MISSING_CONTACT` | negocio sem contato associado |
+| `MISSING_COMPANY` | negocio sem empresa associada |
+| `MISSING_COLLECTION_SITES` | negocio sem local de coleta associado |
+| `MISSING_DOCUMENT` | negocio sem `cpf` e sem `cnpj` |
+| `INVALID_LINE_ITEMS` | item de linha sem `codigo_do_residuo` ou com `frequencia_coleta` fora do mapa |
+| `PAYLOAD_TOO_LARGE` | um payload passa de 65.000 caracteres, o limite do HubSpot para um campo de saida |
+
+`INVALID_LINE_ITEMS` lista na mesma mensagem todos os itens com problema, de todos
+os locais, com o id e o nome de cada item, para corrigir tudo de uma vez.
+
+### Actions 2 e 3, `createUplogGenerator.js` e `createUplogContract.js`
+
+| Codigo | Quando acontece | Retry |
+| --- | --- | --- |
+| `INVALID_ENVIRONMENT` | `UPLOG_ENVIRONMENT` diferente de `hom` ou `prod` | nao |
+| `UNIT_NOT_RESOLVED` | unidade recebida da action 1 fora de `UNIT_BASE_URL` | nao |
+| `MISSING_CREDENTIALS` | secret faltando para a unidade e o ambiente | nao |
+| `MISSING_PAYLOAD` | payload da action 1 chegou vazio | nao |
+| `INVALID_PAYLOAD` | payload da action 1 nao e um JSON valido | nao |
+| `UPLOG_LOGIN_FAILED` | login recusado | nao, erro de credencial |
+| `UPLOG_UNAUTHORIZED` | 401 depois de reautenticar | reautentica uma vez |
+| `UPLOG_TRANSIENT_EXHAUSTED` | 429 ou 5xx apos 3 tentativas | 3 tentativas com backoff |
+| `UPLOG_GENERATOR_FAILED` | gerador com `response` falsy (action 2) | nao |
+| `UPLOG_CONTRACT_FAILED` | contrato com `response` falsy (action 3) | nao |
+
+Action 2 verde e action 3 vermelha e uma falha parcial: o gerador ja existe na
+Uplog, mas o contrato nao. Esse caso precisa de acompanhamento manual, porque nao
+ha endpoint de cancelamento do gerador. Para reagir (criar tarefa, enviar aviso),
+use o caminho de falha da ramificacao depois da action 3.
+
+## Logs de execucao
+
+Cada etapa que da certo grava uma linha no historico da action, no formato
+`[<funcao>] <mensagem>`, seguida de uma linha em branco.
+
+| Action | Funcao | O que registra |
+| --- | --- | --- |
+| 1 | `main` | inicio, com id do negocio, e unidade resolvida |
+| 1 | `fetchDeal` | negocio lido e value de `unidade_de_atendimento` |
+| 1 | `fetchPrimaryContact` | id do contato usado (primario ou primeiro da lista) |
+| 1 | `fetchCompanyPostalCode` | id da empresa usada e se `billingpostalcode` veio preenchido |
+| 1 | `fetchLineItemsByIds` | quantos itens de linha foram lidos em lote |
+| 1 | `fetchCollectionSites` | quantos locais de coleta e quantos itens de linha por local |
+| 1 | `buildGeneratorPayload` | tipo do documento (cpf/cnpj) e quantidade de digitos |
+| 1 | `buildResiduos` | residuos montados por local |
+| 1 | `serializeOutput` | tamanho de cada payload em caracteres |
+| 2 e 3 | `main` | inicio, com unidade e ambiente (`hom`/`prod`) |
+| 2 e 3 | `loginToUplog` | login OK com o status HTTP |
+| 2 e 3 | `postUplog` | status HTTP de cada tentativa, nova tentativa por 429/5xx e reautenticacao por 401 |
+| 2 | `main` | gerador criado, com status e id devolvido pela Uplog (`-` quando ela devolve so `true`) |
+| 3 | `main` | payload do contrato, contrato criado (com o id da Uplog) e linha final `Uplog OK` |
+
+Nenhum log imprime token, senha, cpf, cnpj, e-mail, telefone ou endpoint: so ids do
+HubSpot, contagens, status e o nome da etapa (`gerador` ou `contrato`). O payload do
+contrato, registrado pela action 3, contem os dados do contrato.
 
 ## Secrets
 
 Todas em `process.env`. Nenhum valor fica no codigo. O login e o **mesmo** para as
 duas unidades, por isso usuario e senha nao tem recorte de unidade.
 
-| Secret | Uso |
-| --- | --- |
-| `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` | leitura do negocio, contato, empresa e locais de coleta |
-| `UPLOG_HOMOLOGACAO_USERNAME` | usuario da Uplog, homologacao (as duas unidades) |
-| `UPLOG_HOMOLOGACAO_PASSWORD` | senha da Uplog, homologacao (as duas unidades) |
-| `UPLOG_PROD_USERNAME` | usuario da Uplog, producao (as duas unidades) |
-| `UPLOG_PROD_PASSWORD` | senha da Uplog, producao (as duas unidades) |
-| `UPLOG_FLORIPA_BASE_URL_HOMOLOGACAO` | base URL da Uplog, Floripa, homologacao |
-| `UPLOG_FLORIPA_BASE_URL_PRODUCAO` | base URL da Uplog, Floripa, producao |
-| `UPLOG_ALAGOAS_BASE_URL_HOMOLOGACAO` | base URL da Uplog, Alagoas, homologacao |
-| `UPLOG_ALAGOAS_BASE_URL_PRODUCAO` | base URL da Uplog, Alagoas, producao |
-
-As secrets de producao (`UPLOG_PROD_USERNAME`, `UPLOG_PROD_PASSWORD`,
-`UPLOG_FLORIPA_BASE_URL_PRODUCAO`, `UPLOG_ALAGOAS_BASE_URL_PRODUCAO`) ficam como
-placeholder ate o consultor receber as credenciais de producao da Uplog. Enquanto
-`UPLOG_ENVIRONMENT = "hom"` no codigo, elas nao sao usadas.
-
-## Retorno do workflow
-
-`veoliaUplogSync.js` devolve output fields (todos string) e nao grava nada no
-negocio:
-
-| Campo | Conteudo |
-| --- | --- |
-| `uplog_status` | sempre `SUCCESS` (em erro a action falha, ver abaixo) |
-| `uplog_unidade` | unidade resolvida (`floripa`, `alagoas`) |
-| `uplog_gerador_ok` | `true` |
-| `uplog_contrato_ok` | `true` |
-
-### Quando a Uplog (ou uma etapa anterior) rejeita o envio
-
-A action falha de verdade: o script lanca uma excecao e o HubSpot registra a
-execucao como falha no historico do workflow, sem gravar nenhum output field.
-Antes, a action sempre aparecia como "concluida com exito" e so o campo
-`uplog_status` indicava erro, o que escondia a falha de quem olhasse apenas o
-resultado da action (decisao corrigida a pedido do operador).
-
-A mensagem de erro, visivel no painel de falha da action, vem neste formato:
-
-```
-unidade=<floripa|alagoas|-> gerador=<true|false> contrato=<true|false> [<codigo>] <mensagem>
-```
-
-`gerador=true` com `contrato=false` e uma falha parcial: o gerador ja foi criado na
-Uplog, mas o contrato nao. Esse caso precisa de acompanhamento manual, porque este
-de/para nao tem endpoint de cancelamento do gerador.
-
-Para reagir a uma falha (criar tarefa, enviar aviso), configure o workflow pela
-propria ramificacao de falha da action, e nao mais por uma condicao sobre
-`uplog_status`.
-
-## Tratamento de erro
-
-Qualquer um dos codigos abaixo faz a action falhar (lanca excecao), nao apenas
-devolve um status de erro nos campos de saida.
-
-| Codigo | Quando acontece | Retry |
+| Secret | Action | Uso |
 | --- | --- | --- |
-| `MISSING_HUBSPOT_TOKEN` | `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` ausente | nao |
-| `MISSING_DEAL_ID` | evento sem id de negocio | nao |
-| `HUBSPOT_READ_FAILED` | falha ao ler o negocio, contato, empresa ou locais | nao |
-| `UNIT_MAP_EMPTY` | `UNIT_MAP` no codigo esta vazio | nao |
-| `UNIT_NOT_RESOLVED` | codigo do negocio nao casa com o mapa | nao |
-| `INVALID_ENVIRONMENT` | `UPLOG_ENVIRONMENT` (constante no codigo) diferente de `hom` ou `prod` | nao |
-| `MISSING_CREDENTIALS` | credencial faltando para a unidade e ambiente | nao |
-| `MISSING_DOCUMENT` | negocio sem `cpf` e sem `cnpj` | nao |
-| `UPLOG_LOGIN_FAILED` | login recusado (401/403) | nao, erro de credencial |
-| `UPLOG_UNAUTHORIZED` | 401 nas chamadas de negocio depois de reautenticar | reautentica uma vez |
-| `UPLOG_TRANSIENT_EXHAUSTED` | 429 ou 5xx apos 3 tentativas | 3 tentativas com backoff |
-| `UPLOG_GENERATOR_FAILED` | gerador retornou `response` falsy (`false` ou ausente) | nao, sem loop |
-| `UPLOG_CONTRACT_FAILED` | contrato retornou `response` falsy (`false` ou ausente) | nao, sem loop |
+| `HUBSPOT_TOKEN_PRODUCAO_VEOLIA` | 1 | leitura do negocio, contato, empresa, locais e itens de linha |
+| `UPLOG_HOMOLOGACAO_USERNAME` | 2 e 3 | usuario da Uplog, homologacao |
+| `UPLOG_HOMOLOGACAO_PASSWORD` | 2 e 3 | senha da Uplog, homologacao |
+| `UPLOG_PROD_USERNAME` | 2 e 3 | usuario da Uplog, producao |
+| `UPLOG_PROD_PASSWORD` | 2 e 3 | senha da Uplog, producao |
+| `UPLOG_FLORIPA_BASE_URL_HOMOLOGACAO` | 2 e 3 | base URL da Uplog, Floripa, homologacao |
+| `UPLOG_FLORIPA_BASE_URL_PRODUCAO` | 2 e 3 | base URL da Uplog, Floripa, producao |
+| `UPLOG_ALAGOAS_BASE_URL_HOMOLOGACAO` | 2 e 3 | base URL da Uplog, Alagoas, homologacao |
+| `UPLOG_ALAGOAS_BASE_URL_PRODUCAO` | 2 e 3 | base URL da Uplog, Alagoas, producao |
 
-Politica completa: 401 no login para na hora; 401 nas chamadas de negocio
-reautentica uma unica vez e repete; 429 e 5xx entram em backoff simples com no
-maximo 3 tentativas; `response: false` registra e para a etapa, sem loop. Erro de
-validacao de payload nao tem retry.
-
-O log nunca imprime token nem senha. So aparecem `code`, `message` e `status`
-retornados pela Uplog.
-
-## Normalizacao de CPF/CNPJ
-
-As propriedades `cpf` e `cnpj` do negocio podem vir formatadas no HubSpot (pontos,
-traco, barra). Antes de montar `cnpjCpf` para o gerador, o script remove toda
-formatacao com `onlyDigits`, deixando so os digitos, porque e esse o formato que a
-Uplog espera. A escolha entre `cpf` e `cnpj` (o primeiro preenchido) acontece depois
-da limpeza, entao um campo com so caracteres de formatacao conta como vazio.
+As secrets de producao ficam como placeholder ate o consultor receber as
+credenciais de producao da Uplog. Enquanto `UPLOG_ENVIRONMENT = "hom"` nas actions 2
+e 3, elas nao sao usadas.
 
 ## Premissas e pendencias
 
-- **Roteamento por `unidade_de_atendimento`.** O value interno da propriedade
-  decide a unidade: `PMA Sul` = Florianopolis, `Serquip` = Alagoas. Se a Veolia
-  adicionar ou renomear values no enum, o `UNIT_MAP` no codigo precisa acompanhar.
-- **Residuos vem de itens de linha.** Cada residuo e um item de linha (`line_items`)
-  associado ao local de coleta (`2-71880835`) pelo typeId `84`. `codigo_do_residuo`
-  vira `codigoResiduo` e `frequencia_coleta` vira `frequencia`, por item. A montagem
-  esta isolada em `buildResiduos(lineItems)`.
+- **`codigoContrato` envia o `hs_object_id` do negocio.** A versao anterior deste
+  README registrava `record_type_id` como decisao confirmada com o consultor, e o
+  codigo foi trocado para `hs_object_id` sem registro da decisao. Confirmar com o
+  consultor qual dos dois a Uplog espera.
+- **Contato e empresa usados sao os primeiros da lista.** A leitura de associacoes
+  v3 nao traz o rotulo de primario, entao na pratica vale o primeiro contato e a
+  primeira empresa associados ao negocio.
 - **Local de coleta usa o contato do negocio.** Nesta fase o `email` do local de
-  coleta reaproveita o e-mail do contato do negocio. Se a Veolia passar a usar um
-  contato proprio por local, isso precisa mudar.
-- **`record_type_id` como `codigoContrato`.** Decisao confirmada com o consultor.
-- **Idempotencia na Uplog.** O HubSpot nao grava marcador de "ja enviado". Se o
-  workflow rodar duas vezes para o mesmo negocio, a Uplog e quem trata a
-  duplicidade. Decisao do consultor.
-- **Sem sandbox no portal.** A conta 43565069 e STANDARD sem sandbox, entao o
-  teste e feito em homologacao da Uplog e no portal de producao com o workflow
-  desligado.
+  coleta reaproveita o e-mail do contato do negocio.
+- **Idempotencia na Uplog.** O HubSpot nao grava marcador de "ja enviado" e o
+  workflow tem reinscricao ligada. Se o gatilho voltar para "Sim" no mesmo negocio,
+  um novo gerador e um novo contrato sao enviados. A Uplog e quem trata a
+  duplicidade (decisao do consultor).
+- **Sem sandbox no portal.** O teste e feito em homologacao da Uplog, no portal de
+  producao.
 
 ## Como testar em homologacao
 
-O arquivo tem dois blocos: o trecho que vai do inicio ate o marcador `[FINAL]`
-(esse e o que se cola no custom code do workflow) e o bloco de teste local, que
-fica depois do marcador e nao deve ser colado.
+1. Confira que o workflow 1922904599 (versao antiga) esta desligado.
+2. Cole cada arquivo na action correspondente do workflow 1952375726, com
+   `UPLOG_ENVIRONMENT = "hom"` nas actions 2 e 3.
+3. Em um negocio de teste com contato, empresa, local de coleta e itens de linha,
+   mude `gatilho_integracao_uplog` para "Sim".
+4. No historico do workflow, confira as tres actions em verde e os logs de cada uma.
+5. No painel da Uplog, confira o gerador e o contrato novos.
 
-Importante: as variaveis de ambiente precisam estar carregadas **antes** de o
-modulo ser importado, porque as credenciais sao lidas no carregamento. Por isso,
-exporte as variaveis no shell (ou use um `.env`) antes de rodar. O ambiente nao e
-variavel de ambiente: para testar homologacao, `UPLOG_ENVIRONMENT` ja esta `"hom"`
-no codigo.
-
-```bash
-# 1. Variaveis de ambiente (exemplo com valores ficticios)
-export HUBSPOT_TOKEN_PRODUCAO_VEOLIA="<token do HubSpot da conta Veolia>"
-export UPLOG_HOMOLOGACAO_USERNAME="<usuario-hom>"
-export UPLOG_HOMOLOGACAO_PASSWORD="<senha-hom>"
-export UPLOG_FLORIPA_BASE_URL_HOMOLOGACAO="https://<host-uplog-hom>"
-
-# 2. Executar com o id do negocio de teste
-node custom-code/js/veolia/veoliaUplogSync.js <dealId>
-```
-
-O que esperar:
-
-- `OutputFields:` com `uplog_status: "SUCCESS"`, `uplog_unidade: "floripa"`,
-  `uplog_gerador_ok: "true"` e `uplog_contrato_ok: "true"`.
-- No painel da Uplog, um gerador e um contrato novos para o negocio testado.
-- Se faltar alguma secret ou o mapa estiver vazio, o teste local imprime
-  `Action falhou:` com a mensagem de erro (`unidade=... gerador=... contrato=...
-  [codigo] mensagem`) e termina com codigo de saida 1; no portal, a action aparece
-  como falha no historico do workflow.
-
-Antes de ligar em producao, conferir: a constante `UPLOG_ENVIRONMENT` trocada
-para `"prod"` no codigo, as secrets de producao preenchidas e o `UNIT_MAP` com os
-valores finais.
+Antes de ligar em producao, conferir: `UPLOG_ENVIRONMENT` trocada para `"prod"` nas
+actions 2 e 3, as secrets de producao preenchidas e o `UNIT_MAP` com os valores
+finais.
