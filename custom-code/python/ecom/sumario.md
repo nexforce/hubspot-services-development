@@ -5,6 +5,7 @@ Cada pasta numerada guarda os custom codes de um workflow do HubSpot. O nome da 
 | ID do workflow | Nome no portal | Pasta |
 |---|---|---|
 | 1948161827 | [Python] [03.02. Unidade Consumidora] Recebe dados da leitura da fatura => Atualiza UC | [1948161827/](1948161827/) |
+| 1948354428 | [Python][02.02 Unidade Consumidora] Leitura API = Conhecida → Mudar Status para Análise de Crédito | [1948354428/](1948354428/) |
 | 1948092683 | [Python] [06. Unidade consumidora] Analise de Crédito = Conhecida → Alterar Status para Aguardando Retorno Análise Express Light / PF | [1948092683/](1948092683/) |
 | 1948814964 | [Python][UC - Migração] Validação diária de dados com a Nexgy | [1948814964/](1948814964/) |
 | 1949841216 | [Python] Propriedades preenchidas => Fechamento de Venda GD | [1949841216/](1949841216/) |

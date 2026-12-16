@@ -1,22 +1,22 @@
 """
 Script: envia a fatura de energia da Unidade Consumidora (UC) para a leitura de fatura por IA (extrator IA Ecom).
 Cliente: ecom | Grupo: UC | Contexto: custom code action de workflow do HubSpot (Python, beta), objeto
-Unidade Consumidora, workflow que inicia a leitura de fatura.
+Unidade Consumidora, workflow 1948354428, que inicia a leitura de fatura. Action 19.
 Fluxo: baixa a fatura do File Manager do HubSpot pelo id do arquivo, envia para o extrator (endpoint v4)
 com start_workflow = "true" e o webhook de retorno, e devolve os ids da execução. O resultado da leitura
 chega depois pelo webhook, no workflow 1948161827, que roda 1948161827/customEcomUpdateUCByWebhook.py.
 Entradas (input fields): fatura (id do arquivo da fatura no File Manager do HubSpot).
-Saídas: transactionId e functionId (texto); hs_execution_state = FAIL_CONTINUE quando não há fatura ou o
-envio ao extrator falha.
+Saídas: transactionId e functionId (texto, vazios em caso de falha); houve_erro (booleano: a fatura não foi
+enviada para leitura); reason (texto), que começa com SENT ou FAILED.
 Secrets usadas: UNIDADE_CONSUMIDORA_TOKEN (leitura do arquivo no HubSpot) e IA_ECOM_EXTRACTOR_TOKEN
 (extrator). A URL do webhook de retorno (gatilho do workflow que recebe o resultado) fica fixa no código,
 em WEBHOOK_URL, como no custom code do portal.
 Convertido de customEcomSendFileUC.js (Node), com três mudanças: a fatura é enviada da memória, sem
 arquivo temporário (o Node não esperava a remoção da pasta temporária e podia deixá-la para trás); o token
 do HubSpot não vai mais no download da URL assinada, que não precisa dele; e resposta do extrator sem
-transaction_id passa a ser tratada como falha (FAIL_CONTINUE), em vez de devolver saídas vazias.
-Erros: como no Node, falha ao baixar a fatura do HubSpot relança o erro (a action fica com erro no
-histórico do workflow), e falha no extrator devolve FAIL_CONTINUE.
+transaction_id passa a ser tratada como falha, em vez de devolver saídas vazias.
+Erros: toda falha devolve houve_erro = true e o motivo em reason, sem lançar exceção. No Python o HubSpot
+trata hs_execution_state = FAIL_CONTINUE como sucesso, e uma exceção faria perder o reason.
 Novas tentativas: as leituras no HubSpot tentam de novo em 429, 5XX e falha de rede. O envio ao extrator
 dispara uma leitura, então só tenta de novo em 429 e quando a conexão nem abriu, para não iniciar duas
 leituras da mesma fatura. Tudo dentro de um orçamento de 18 segundos, abaixo do limite de 20 segundos da
@@ -50,7 +50,16 @@ TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 # 429 é o único status em que o extrator com certeza não iniciou a leitura.
 EXTRACTOR_RETRY_STATUS_CODES = {429}
 
-FAIL_OUTPUT = {"outputFields": {"hs_execution_state": "FAIL_CONTINUE"}}
+
+def build_failure_output(failure_reason):
+    return {
+        "outputFields": {
+            "transactionId": "",
+            "functionId": "",
+            "houve_erro": True,
+            "reason": f"FAILED | {failure_reason}",
+        }
+    }
 
 
 def log(function_name, message):
@@ -229,10 +238,10 @@ def main(event):
     file_id = str(input_fields.get("fatura") or "").strip()
     if not file_id:
         log(function_name, f"fim: UC {object_id} sem fatura para enviar, {elapsed_since(start_time)}")
-        return FAIL_OUTPUT
+        return build_failure_output("a UC está sem fatura")
     if not file_id.isdigit():
         log(function_name, f"fim com erro: input field fatura não é um id de arquivo numérico, {elapsed_since(start_time)}")
-        return FAIL_OUTPUT
+        return build_failure_output("o campo fatura não tem um único id de arquivo")
 
     secrets = {
         "UNIDADE_CONSUMIDORA_TOKEN": os.getenv("UNIDADE_CONSUMIDORA_TOKEN"),
@@ -242,9 +251,8 @@ def main(event):
     missing_inputs += [f"secret {secret_name}" for secret_name, secret_value in secrets.items() if not secret_value]
     if missing_inputs:
         log(function_name, f"fim com erro: faltando {missing_inputs}, fatura não enviada, {elapsed_since(start_time)}")
-        return FAIL_OUTPUT
+        return build_failure_output(f"faltando {', '.join(missing_inputs)}")
 
-    # Falha ao baixar a fatura relança o erro, como no Node.
     try:
         file_content, file_extension = download_invoice(file_id, secrets["UNIDADE_CONSUMIDORA_TOKEN"], deadline)
     except requests.HTTPError as error:
@@ -253,12 +261,11 @@ def main(event):
             f"fim com erro: download da fatura respondeu {error.response.status_code}: "
             f"{error.response.text[:500]}, {elapsed_since(start_time)}",
         )
-        raise
+        return build_failure_output(f"download da fatura respondeu HTTP {error.response.status_code}")
     except Exception as error:
         log(function_name, f"fim com erro no download da fatura: {type(error).__name__}, {elapsed_since(start_time)}")
-        raise
+        return build_failure_output(f"download da fatura: {type(error).__name__}")
 
-    # Falha no extrator devolve FAIL_CONTINUE, como no Node.
     file_name = f"{object_id}.{file_extension}"
     try:
         transaction_id, function_id = send_invoice_to_extractor(
@@ -274,15 +281,17 @@ def main(event):
             f"fim com erro: {EXTRACTOR_OPERATION} respondeu {error.response.status_code}: "
             f"{error.response.text[:500]}, {elapsed_since(start_time)}",
         )
-        return FAIL_OUTPUT
+        return build_failure_output(f"o extrator respondeu HTTP {error.response.status_code}")
     except Exception as error:
         log(function_name, f"fim com erro em {EXTRACTOR_OPERATION}: {type(error).__name__}, {elapsed_since(start_time)}")
-        return FAIL_OUTPUT
+        return build_failure_output(f"envio ao extrator: {type(error).__name__}")
 
     log(function_name, f"fim: fatura da UC {object_id} enviada para leitura, {elapsed_since(start_time)}")
     return {
         "outputFields": {
             "transactionId": transaction_id,
             "functionId": function_id or "",
+            "houve_erro": False,
+            "reason": f"SENT | leitura {transaction_id} iniciada",
         }
     }
