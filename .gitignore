@@ -7,3 +7,7 @@
 
 # dependencies
 **/node_modules
+
+# python
+__pycache__/
+*.pyc
