@@ -17,5 +17,6 @@ Cada pasta numerada guarda os custom codes de um workflow do HubSpot. O nome da 
 | 1953088809 | [Python] [06.02 Venda Indireta] Associar reunião do contato para negócio | [1953088809/](1953088809/) |
 | 1953103279 | [Python][01. Parceiro] Enviou formulário → Criação de Registro Parceiros | [1953103279/](1953103279/) |
 | 1953104825 | [Python][05. Parceiro] Recebe status assinatura via Webhook => Atualiza Parceiro | [1953104825/](1953104825/) |
+| 1953437060 | [Python] [04. Parceiro] Enviar documento ZapSign para assinatura | [1953437060/](1953437060/) |
 
 A pasta `UC/` guarda os scripts que ainda não foram ligados a um workflow. Quando um script ganhar o ID do seu workflow, ele vai para a pasta numerada e o workflow entra nesta tabela.
