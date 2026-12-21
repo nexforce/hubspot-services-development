@@ -11,8 +11,8 @@
  resolveDealFromSalesPortal.js. O contato inscrito no workflow é o próprio objeto do
  evento (não precisa de input field para ele). Configure nesta ação os input fields
  uuidNegocio, tituloPortal, valorPortal, probabilidadePortal, previsaoFechamentoPortal,
- funilIdPortal, etapaIdPortal, responsavelIdPortal, contatoIdPortal e empresaIdPortal,
- todos mapeados para os output fields de mesmo nome dessa ação anterior.
+ funilIdPortal, etapaIdPortal, responsavelIdPortal, contatoIdPortal, empresaIdPortal,
+ situacaoPortal e camposExtrasPortal, todos mapeados para os output fields de mesmo nome dessa ação anterior.
  Secrets usadas:
    UF_CONNECT_TOKEN: token de integração do CRM do UF Connect (mesma secret da
      parte 1, createDealOnSalesPortal.js).
@@ -147,6 +147,45 @@ const PROPRIEDADE_PROBABILIDADE = "probabilidade_de_fechamento_customizada";
 const OPCOES_PROBABILIDADE = [0, 5, 20, 50, 70, 90, 100];
 const TIMEOUT_REQUISICAO_MS = 8000;
 const PRIMARY_COMPANY_ASSOCIATION_TYPE_ID = 5; // deal → empresa principal (mesmo valor da parte 1)
+
+/*
+ Campos extras do negócio: campo do portal (bloco camposExtras) ↔ propriedade de negócio
+ do HubSpot, conforme a planilha de de-para da Locomotiva. Tipos:
+   lista: seleção única; o valor é o nome interno da opção, igual no HubSpot e no portal.
+   listaMultipla: caixas de seleção no HubSpot, seleção única no portal; vai só a
+     primeira opção marcada.
+   texto, numero (volume, texto livre no HubSpot), data (AAAA-MM-DD).
+ Precisa ficar igual nos três scripts desta pasta que o usam: createDealOnSalesPortal.js,
+ syncDealFromSalesPortal.js e createDealFromSalesPortal.js.
+ */
+const CAMPOS_EXTRAS_NEGOCIO = [
+  { campoPortal: "cr6_dealtp", propriedade: "dealtype", tipo: "lista" },
+  { campoPortal: "cr6_rotulo", propriedade: "rotulo_do_negocio", tipo: "lista" },
+  { campoPortal: "cr6_segatu", propriedade: "segmento_de_industria_lista", tipo: "lista" },
+  { campoPortal: "cr6_portcl", propriedade: "porte_do_cliente", tipo: "lista" },
+  { campoPortal: "cr6_notas", propriedade: "lembretes_principais", tipo: "texto" },
+  { campoPortal: "cr6_arecon", propriedade: "area_do_contato", tipo: "lista" },
+  { campoPortal: "cr6_priori", propriedade: "prioridade_da_negocio", tipo: "lista" },
+  { campoPortal: "cr6_fampro", propriedade: "familia_do_produto", tipo: "listaMultipla" },
+  { campoPortal: "cr6_marca", propriedade: "marca_do_produto", tipo: "listaMultipla" },
+  { campoPortal: "cr6_prazpg", propriedade: "frequencia_de_pagamento", tipo: "lista" },
+  { campoPortal: "cr6_um", propriedade: "unidade_de_medida", tipo: "listaMultipla" },
+  { campoPortal: "cr6_volume", propriedade: "volume", tipo: "numero" },
+  { campoPortal: "cr6_tpfret", propriedade: "tipo_de_frete", tipo: "lista" },
+  { campoPortal: "cr6_iderp", propriedade: "id_pedido_protheus", tipo: "texto" },
+  { campoPortal: "cr6_pgzfin", propriedade: "prazo_de_pagamento_final", tipo: "lista" },
+  { campoPortal: "cr6_aprofi", propriedade: "aprovacao_do_financeiro", tipo: "lista" },
+  { campoPortal: "cr6_dtganh", propriedade: "data_de_fechamento", tipo: "data" },
+  { campoPortal: "cr6_dtentr", propriedade: "data_de_entrega", tipo: "data" },
+  { campoPortal: "cr6_mtvper", propriedade: "motivo_de_perda_lista", tipo: "lista" },
+  { campoPortal: "cr6_dtperd", propriedade: "data_de_perda", tipo: "data" },
+  { campoPortal: "cr6_statpd", propriedade: "status_do_pedido", tipo: "texto" },
+  { campoPortal: "cr6_coderp", propriedade: "codigo_protheus", tipo: "texto" },
+];
+
+// Campo situacao do portal (fora de camposExtras) → status_do_negocio no HubSpot.
+const PROPRIEDADE_STATUS_NEGOCIO = "status_do_negocio";
+const SITUACAO_PORTAL_PARA_HUBSPOT = { aberto: "Open", ganho: "Won", perdido: "Lost" };
 
 // Erro de validação de dados: interrompe o fluxo com uma mensagem legível no workflow.
 class ErroDeValidacao extends Error {}
@@ -297,6 +336,82 @@ function converterDataDoPortal(previsaoFechamentoPortal) {
   if (!texto) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
   throw new ErroDeValidacao(`Previsão de fechamento do portal em formato desconhecido: "${texto}".`);
+}
+
+function lerCamposExtrasPortal(camposExtrasPortal) {
+  const texto = textoOuVazio(camposExtrasPortal);
+  if (!texto) return {};
+  try {
+    const camposExtras = JSON.parse(texto);
+    return camposExtras && typeof camposExtras === "object" ? camposExtras : {};
+  } catch (error) {
+    throw new ErroDeValidacao("camposExtrasPortal não é um JSON válido: confira o mapeamento do input field.");
+  }
+}
+
+/*
+ Opções válidas das propriedades de lista, lidas do HubSpot a cada execução. Precisa do
+ escopo crm.schemas.deals.read no private app; sem ele, segue sem validar e uma opção
+ desconhecida faz o HubSpot recusar a gravação do negócio.
+ */
+async function buscarOpcoesDasListas(hubspot) {
+  const nomes = CAMPOS_EXTRAS_NEGOCIO
+    .filter((campo) => campo.tipo === "lista" || campo.tipo === "listaMultipla")
+    .map((campo) => campo.propriedade)
+    .concat(PROPRIEDADE_STATUS_NEGOCIO);
+  try {
+    const resposta = await hubspot.post("/crm/v3/properties/deals/batch/read", {
+      archived: false,
+      inputs: nomes.map((name) => ({ name })),
+    });
+    return new Map(
+      (resposta.data.results || []).map((propriedade) => [
+        propriedade.name,
+        new Set((propriedade.options || []).map((opcao) => opcao.value)),
+      ])
+    );
+  } catch (error) {
+    if (error.response?.status === 403) {
+      console.log("Sem permissão para ler as opções das listas (crm.schemas.deals.read); segue sem validar.");
+      return null;
+    }
+    throw error;
+  }
+}
+
+/*
+ Converte a situação e os campos extras do portal em propriedades do negócio. Campo vazio
+ no portal não apaga nada no HubSpot. Opção de lista ou data inválida é ignorada com
+ aviso no log, sem parar a ação: o portal de homologação tem valores de teste soltos
+ (ex. "asd", "1") que o HubSpot recusaria.
+ */
+function montarPropriedadesExtras(inputFields, opcoesDasListas) {
+  const propriedades = {};
+  const aceitaOpcao = (propriedade, valor) => !opcoesDasListas || Boolean(opcoesDasListas.get(propriedade)?.has(valor));
+
+  const situacao = textoOuVazio(inputFields.situacaoPortal);
+  const statusNegocio = SITUACAO_PORTAL_PARA_HUBSPOT[situacao];
+  if (statusNegocio && aceitaOpcao(PROPRIEDADE_STATUS_NEGOCIO, statusNegocio)) {
+    propriedades[PROPRIEDADE_STATUS_NEGOCIO] = statusNegocio;
+  } else if (situacao) {
+    console.log(`Situação "${situacao}" do portal sem status correspondente no HubSpot; ignorada.`);
+  }
+
+  const camposExtras = lerCamposExtrasPortal(inputFields.camposExtrasPortal);
+  for (const { campoPortal, propriedade, tipo } of CAMPOS_EXTRAS_NEGOCIO) {
+    const valor = textoOuVazio(String(camposExtras[campoPortal] ?? ""));
+    if (!valor) continue;
+    if ((tipo === "lista" || tipo === "listaMultipla") && !aceitaOpcao(propriedade, valor)) {
+      console.log(`${campoPortal} = "${valor}" não é opção de ${propriedade} no HubSpot; ignorado.`);
+      continue;
+    }
+    if (tipo === "data" && !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+      console.log(`${campoPortal} = "${valor}" não está no formato AAAA-MM-DD; ignorado.`);
+      continue;
+    }
+    propriedades[propriedade] = valor;
+  }
+  return propriedades;
 }
 
 function montarPropriedadesNegocio(inputFields, uuidNegocio, ambiente, mapaVendedores) {
@@ -460,6 +575,10 @@ exports.main = async (event, callback) => {
      */
     etapaAtual = "montagem das propriedades do negócio";
     const propriedadesNegocio = montarPropriedadesNegocio(inputFields, uuidNegocio, ambiente, mapaVendedores);
+
+    etapaAtual = "campos extras do negócio";
+    const opcoesDasListas = await buscarOpcoesDasListas(hubspot);
+    Object.assign(propriedadesNegocio, montarPropriedadesExtras(inputFields, opcoesDasListas));
 
     etapaAtual = "empresa no HubSpot";
     const empresaId = await garantirEmpresa({ hubspot, portal, empresaIdPortal });

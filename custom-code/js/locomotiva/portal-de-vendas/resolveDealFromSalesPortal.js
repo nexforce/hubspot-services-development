@@ -2,7 +2,8 @@
  Custom code de ação de workflow baseado em contato, cliente Locomotiva.
  Primeiro passo da parte 2 da integração (Portal de Vendas → HubSpot): só lê dados,
  nunca escreve. Recebe o UUID do negócio que veio no webhook do portal, confirma que
- o negócio existe lá e descobre se ele já existe no HubSpot. O resultado alimenta um
+ o negócio existe lá e descobre se ele já existe no HubSpot. Devolve também a situação
+ (situacaoPortal) e o bloco camposExtras em JSON (camposExtrasPortal). O resultado alimenta um
  branch nativo do workflow (campo de saída negocioExiste), que decide entre a ação de
  atualização (syncDealFromSalesPortal.js) e a de criação (createDealFromSalesPortal.js).
  Gatilho: workflow de contato, gatilho "When a webhook is received". Nesta ação,
@@ -165,6 +166,7 @@ exports.main = async (event, callback) => {
     status: "erro", negocioExiste: false, negocioId: "", uuidNegocio,
     tituloPortal: "", valorPortal: "", probabilidadePortal: "", previsaoFechamentoPortal: "",
     funilIdPortal: "", etapaIdPortal: "", responsavelIdPortal: "", contatoIdPortal: "", empresaIdPortal: "",
+    situacaoPortal: "", camposExtrasPortal: "{}",
     mensagemErro: "",
   };
 
@@ -210,6 +212,9 @@ exports.main = async (event, callback) => {
         responsavelIdPortal: String(negocioPortal.responsavelId ?? ""),
         contatoIdPortal: textoOuVazio(negocioPortal.contatoId),
         empresaIdPortal: textoOuVazio(negocioPortal.empresaId),
+        situacaoPortal: textoOuVazio(negocioPortal.situacao),
+        // Bloco camposExtras inteiro em JSON: um só output field em vez de um por campo.
+        camposExtrasPortal: JSON.stringify(negocioPortal.camposExtras || {}),
         mensagemErro: "",
       },
     });

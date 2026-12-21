@@ -1,5 +1,6 @@
 // Custom code de ação de workflow baseado em negócio (deal), cliente Locomotiva.
-// Cria o negócio no Portal de Vendas (CRM do UF Connect). Antes, garante que a empresa
+// Cria o negócio no Portal de Vendas (CRM do UF Connect), com os campos extras do de-para
+// (CAMPOS_EXTRAS_NEGOCIO). Antes, garante que a empresa
 // e o contato associados ao negócio existam no portal, porque o negócio exige o UUID
 // do contato e aceita o UUID da empresa. Cada UUID retornado pelo portal é gravado na
 // propriedade id_do_portal_de_vendas do registro correspondente no HubSpot.
@@ -69,6 +70,45 @@ const PROPRIEDADE_PROBABILIDADE = "probabilidade_de_fechamento_customizada";
 const OPCOES_PROBABILIDADE = [0, 5, 20, 50, 70, 90, 100];
 const TIMEOUT_REQUISICAO_MS = 8000;
 const PRIMARY_COMPANY_ASSOCIATION_TYPE_ID = 5; // deal → empresa principal
+
+/*
+ Campos extras do negócio: campo do portal (bloco camposExtras) ↔ propriedade de negócio
+ do HubSpot, conforme a planilha de de-para da Locomotiva. Tipos:
+   lista: seleção única; o valor é o nome interno da opção, igual no HubSpot e no portal.
+   listaMultipla: caixas de seleção no HubSpot, seleção única no portal; vai só a
+     primeira opção marcada.
+   texto, numero (volume, texto livre no HubSpot), data (AAAA-MM-DD).
+ Precisa ficar igual nos três scripts desta pasta que o usam: createDealOnSalesPortal.js,
+ syncDealFromSalesPortal.js e createDealFromSalesPortal.js.
+ */
+const CAMPOS_EXTRAS_NEGOCIO = [
+  { campoPortal: "cr6_dealtp", propriedade: "dealtype", tipo: "lista" },
+  { campoPortal: "cr6_rotulo", propriedade: "rotulo_do_negocio", tipo: "lista" },
+  { campoPortal: "cr6_segatu", propriedade: "segmento_de_industria_lista", tipo: "lista" },
+  { campoPortal: "cr6_portcl", propriedade: "porte_do_cliente", tipo: "lista" },
+  { campoPortal: "cr6_notas", propriedade: "lembretes_principais", tipo: "texto" },
+  { campoPortal: "cr6_arecon", propriedade: "area_do_contato", tipo: "lista" },
+  { campoPortal: "cr6_priori", propriedade: "prioridade_da_negocio", tipo: "lista" },
+  { campoPortal: "cr6_fampro", propriedade: "familia_do_produto", tipo: "listaMultipla" },
+  { campoPortal: "cr6_marca", propriedade: "marca_do_produto", tipo: "listaMultipla" },
+  { campoPortal: "cr6_prazpg", propriedade: "frequencia_de_pagamento", tipo: "lista" },
+  { campoPortal: "cr6_um", propriedade: "unidade_de_medida", tipo: "listaMultipla" },
+  { campoPortal: "cr6_volume", propriedade: "volume", tipo: "numero" },
+  { campoPortal: "cr6_tpfret", propriedade: "tipo_de_frete", tipo: "lista" },
+  { campoPortal: "cr6_iderp", propriedade: "id_pedido_protheus", tipo: "texto" },
+  { campoPortal: "cr6_pgzfin", propriedade: "prazo_de_pagamento_final", tipo: "lista" },
+  { campoPortal: "cr6_aprofi", propriedade: "aprovacao_do_financeiro", tipo: "lista" },
+  { campoPortal: "cr6_dtganh", propriedade: "data_de_fechamento", tipo: "data" },
+  { campoPortal: "cr6_dtentr", propriedade: "data_de_entrega", tipo: "data" },
+  { campoPortal: "cr6_mtvper", propriedade: "motivo_de_perda_lista", tipo: "lista" },
+  { campoPortal: "cr6_dtperd", propriedade: "data_de_perda", tipo: "data" },
+  { campoPortal: "cr6_statpd", propriedade: "status_do_pedido", tipo: "texto" },
+  { campoPortal: "cr6_coderp", propriedade: "codigo_protheus", tipo: "texto" },
+];
+
+// status_do_negocio não vai na criação: o portal recusa situacao no POST /negocios
+// (HTTP 422 FIELD_NOT_WRITABLE, testado em homologação em 21/12/2026) e cria sempre
+// como "aberto". A situação só volta do portal para o HubSpot, na parte 2.
 
 // Limites de tamanho dos campos de texto, conforme o contrato da API do portal.
 const LIMITES = {
@@ -318,14 +358,49 @@ function formatarProbabilidade(opcaoBruta, ambiente) {
   return numero.toFixed(2);
 }
 
-// previsao_de_fechamento é do tipo seletor de data (só data, gravada à meia-noite UTC).
-// A API do HubSpot devolve "AAAA-MM-DD", às vezes com a hora; os 10 primeiros
-// caracteres são sempre o dia escolhido, sem efeito de fuso.
-function formatarData(dataBruta) {
+// Propriedades de data do negócio são do tipo seletor de data (só data, gravada à
+// meia-noite UTC). A API do HubSpot devolve "AAAA-MM-DD", às vezes com a hora; os 10
+// primeiros caracteres são sempre o dia escolhido, sem efeito de fuso.
+function formatarData(dataBruta, nomeDoCampo) {
   const texto = textoOuVazio(String(dataBruta ?? ""));
   if (!texto) return null;
   if (/^\d{4}-\d{2}-\d{2}/.test(texto)) return texto.slice(0, 10);
-  throw new ErroDeValidacao(`Previsão de fechamento em formato desconhecido: "${texto}".`);
+  throw new ErroDeValidacao(`${nomeDoCampo} em formato desconhecido: "${texto}".`);
+}
+
+// Caixas de seleção do HubSpot guardam as opções separadas por ";". O portal aceita uma.
+function primeiraOpcaoMarcada(valorBruto) {
+  return textoOuVazio(valorBruto).split(";").map((opcao) => opcao.trim()).find(Boolean) || "";
+}
+
+// Volume de Compra é texto livre no HubSpot e número no portal ("10.25"). Aceita ponto ou
+// vírgula como separador decimal ("1.234,5" vira "1234.50"). Valor não numérico não é
+// enviado e não impede a criação do negócio.
+function converterVolumeParaPortal(volumeBruto, negocioId) {
+  const texto = textoOuVazio(volumeBruto);
+  if (!texto) return null;
+  const normalizado = texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto;
+  const numero = Number(normalizado);
+  if (!Number.isFinite(numero)) {
+    console.log(`Negócio ${negocioId}: volume "${texto}" não é numérico; não enviado ao portal.`);
+    return null;
+  }
+  return numero.toFixed(2);
+}
+
+// Monta o bloco camposExtras só com os campos preenchidos no HubSpot.
+function montarCamposExtras(negocioId, propriedadesNegocio) {
+  const camposExtras = {};
+  for (const { campoPortal, propriedade, tipo } of CAMPOS_EXTRAS_NEGOCIO) {
+    const valorBruto = propriedadesNegocio[propriedade];
+    let valor = null;
+    if (tipo === "listaMultipla") valor = primeiraOpcaoMarcada(valorBruto) || null;
+    else if (tipo === "numero") valor = converterVolumeParaPortal(valorBruto, negocioId);
+    else if (tipo === "data") valor = formatarData(valorBruto, `Propriedade ${propriedade}`);
+    else valor = textoOuVazio(valorBruto) || null;
+    if (valor !== null) camposExtras[campoPortal] = valor;
+  }
+  return camposExtras;
 }
 
 function montarCorpoNegocio(negocioId, propriedadesNegocio, ambiente, uuidContato, uuidEmpresa) {
@@ -357,8 +432,11 @@ function montarCorpoNegocio(negocioId, propriedadesNegocio, ambiente, uuidContat
   if (valor !== null) corpo.valor = valor;
   const probabilidade = formatarProbabilidade(propriedadesNegocio[PROPRIEDADE_PROBABILIDADE], ambiente);
   if (probabilidade !== null) corpo.probabilidade = probabilidade;
-  const previsaoFechamento = formatarData(propriedadesNegocio.previsao_de_fechamento);
+  const previsaoFechamento = formatarData(propriedadesNegocio.previsao_de_fechamento, "Previsão de fechamento");
   if (previsaoFechamento !== null) corpo.previsaoFechamento = previsaoFechamento;
+
+  const camposExtras = montarCamposExtras(negocioId, propriedadesNegocio);
+  if (Object.keys(camposExtras).length > 0) corpo.camposExtras = camposExtras;
 
   return corpo;
 }
@@ -382,6 +460,7 @@ exports.main = async (event, callback) => {
     const propriedadesNegocio = await buscarRegistroHubspot(hubspot, "deals", negocioId, [
       "dealname", "amount", PROPRIEDADE_PROBABILIDADE, "previsao_de_fechamento",
       "pipeline", "dealstage", PROPRIEDADE_ID_PORTAL,
+      ...CAMPOS_EXTRAS_NEGOCIO.map((campo) => campo.propriedade),
     ]);
 
     // Só cria: negócio que já tem UUID do portal não é enviado de novo.

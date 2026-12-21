@@ -68,6 +68,8 @@ O bloco `producao` está vazio. Antes de trocar para produção, preencher:
 | Negócio | `etapaId` | `dealstage` | de-para em `AMBIENTES` |
 | Negócio | `idExterno` | `hs_object_id` | só na criação |
 
+| Negócio | `camposExtras` | 22 propriedades de negócio | ver "Campos extras do negócio" abaixo |
+
 O responsável (`responsavelId`) não é enviado: o portal usa um código de vendedor próprio, e o de-para de vendedores fica para a parte da integração que vai do portal para o HubSpot.
 
 #### Pontos de atenção
@@ -76,6 +78,47 @@ O responsável (`responsavelId`) não é enviado: o portal usa um código de ven
 - **Etapa que não aceita criação:** o portal só cria negócio em etapa com `permiteCriarNegocio`. Em etapa que não aceita (provavelmente Ganho e Perda), a API recusa e a ação termina com falha, com o motivo no histórico do workflow.
 - **Telefone:** enviado só com dígitos, com o código do país quando ele estiver no HubSpot (`+55 11 99999-0000` → `5511999990000`). A documentação não define o formato esperado.
 - **Erros do portal:** a mensagem da falha traz o código HTTP, o `error.code`, a mensagem e o `requestId` do portal, que a User Function usa para investigar.
+
+### Campos extras do negócio (`CAMPOS_EXTRAS_NEGOCIO`)
+
+O portal guarda os campos próprios da Locomotiva no bloco `camposExtras` do negócio. O de-para veio da planilha "[Nexforce & Locomotiva] DE_PARA Propriedades Integração HubSpot & Portal" e fica na constante `CAMPOS_EXTRAS_NEGOCIO`, repetida em `createDealOnSalesPortal.js`, `syncDealFromSalesPortal.js` e `createDealFromSalesPortal.js` (precisa ficar igual nos três).
+
+| Campo do portal | Propriedade de negócio no HubSpot | Tipo |
+| --- | --- | --- |
+| `cr6_dealtp` | `dealtype` | lista |
+| `cr6_rotulo` | `rotulo_do_negocio` | lista |
+| `cr6_segatu` | `segmento_de_industria_lista` | lista |
+| `cr6_portcl` | `porte_do_cliente` | lista |
+| `cr6_notas` | `lembretes_principais` | texto |
+| `cr6_arecon` | `area_do_contato` | lista |
+| `cr6_priori` | `prioridade_da_negocio` | lista |
+| `cr6_fampro` | `familia_do_produto` | lista múltipla |
+| `cr6_marca` | `marca_do_produto` | lista múltipla |
+| `cr6_prazpg` | `frequencia_de_pagamento` | lista |
+| `cr6_um` | `unidade_de_medida` | lista múltipla |
+| `cr6_volume` | `volume` | número |
+| `cr6_tpfret` | `tipo_de_frete` | lista |
+| `cr6_iderp` | `id_pedido_protheus` | texto |
+| `cr6_pgzfin` | `prazo_de_pagamento_final` | lista |
+| `cr6_aprofi` | `aprovacao_do_financeiro` | lista |
+| `cr6_dtganh` | `data_de_fechamento` | data |
+| `cr6_dtentr` | `data_de_entrega` | data |
+| `cr6_mtvper` | `motivo_de_perda_lista` | lista |
+| `cr6_dtperd` | `data_de_perda` | data |
+| `cr6_statpd` | `status_do_pedido` | texto |
+| `cr6_coderp` | `codigo_protheus` | texto |
+| `situacao` (fora de `camposExtras`) | `status_do_negocio` | só na volta: `aberto` → `Open`, `ganho` → `Won`, `perdido` → `Lost`. O portal recusa `situacao` na criação (HTTP 422 `FIELD_NOT_WRITABLE`, testado em 21/12/2026) e cria o negócio sempre como `aberto` |
+
+Regras, nos dois sentidos:
+
+- **Lista:** o portal usa o nome interno da opção do HubSpot (ex. `CIF`, `High`, `421 - SUNSET`). Conferido nos negócios do portal de homologação em 21/12/2026; o portal não publica a lista de opções dele.
+- **Lista múltipla:** caixas de seleção no HubSpot, seleção única no portal. Na ida vai só a primeira opção marcada; na volta, a opção do portal é gravada sozinha.
+- **Número (`volume`):** texto livre no HubSpot, número no portal (`10.25`). Na ida aceita ponto ou vírgula decimal (`1.234,5` vira `1234.50`); valor não numérico não é enviado e não para a ação.
+- **`status_do_pedido`:** texto livre no HubSpot e lista no portal; vai e volta como está.
+- **Data:** `AAAA-MM-DD` nos dois sistemas.
+- **Campo vazio:** não é enviado ao portal e, na volta, não apaga o valor do HubSpot.
+
+As 23 propriedades existem com o mesmo nome interno, tipo, grupo e opções na conta de produção e na conta de teste (conferido pela API em 21/12/2026). A conta de teste tem opções extras de teste em `familia_do_produto` e `marca_do_produto`.
 
 ## Recebimento de dados do Portal de Vendas (parte 2)
 
@@ -106,7 +149,7 @@ webhook (email, uuid_negocio)
 
 #### `resolveDealFromSalesPortal.js`
 
-Só lê dados, nunca escreve. Valida o formato do `uuid_negocio`, consulta o negócio no portal (`GET /negocios/{uuid_negocio}`) e procura no HubSpot um negócio com `id_do_portal_de_vendas` igual a esse UUID. Devolve os dados do negócio do portal como output fields (`tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`) e o campo de decisão `negocioExiste`, para as duas ações seguintes e o branch nativo lerem.
+Só lê dados, nunca escreve. Valida o formato do `uuid_negocio`, consulta o negócio no portal (`GET /negocios/{uuid_negocio}`) e procura no HubSpot um negócio com `id_do_portal_de_vendas` igual a esse UUID. Devolve os dados do negócio do portal como output fields (`tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`, `situacaoPortal` e `camposExtrasPortal`, este com o bloco `camposExtras` inteiro em JSON) e o campo de decisão `negocioExiste`, para as duas ações seguintes e o branch nativo lerem.
 
 Input field a configurar nesta ação: `uuidNegocio`, mapeado para o `uuid_negocio` do payload do webhook.
 
@@ -114,13 +157,13 @@ Input field a configurar nesta ação: `uuidNegocio`, mapeado para o `uuid_negoc
 
 Ação de atualização. Roda só quando `negocioExiste` é `true`.
 
-1. Converte o responsável e a etapa/pipeline do portal para o HubSpot e atualiza as propriedades do negócio (`dealname`, `amount`, `probabilidade_de_fechamento_customizada`, `previsao_de_fechamento`, `pipeline`, `dealstage`, `hubspot_owner_id`).
+1. Converte o responsável e a etapa/pipeline do portal para o HubSpot e atualiza as propriedades do negócio (`dealname`, `amount`, `probabilidade_de_fechamento_customizada`, `previsao_de_fechamento`, `pipeline`, `dealstage`, `hubspot_owner_id`), mais `status_do_negocio` e os campos extras.
 2. Com `empresaIdPortal` preenchido e uma empresa já ligada a esse UUID no HubSpot: consulta `GET /empresas/{empresaId}` no portal e atualiza `name` e `nome_fantasia`. Sem empresa ligada ainda, pula com um aviso em vez de falhar.
 3. Com `contatoIdPortal` preenchido e um contato já ligado a esse UUID no HubSpot: consulta `GET /contatos/{contatoId}` no portal e atualiza `firstname`, `phone`, `email` e `hubspot_owner_id`. Sem contato ligado ainda, pula com um aviso.
 
 Esta ação **nunca cria** empresa ou contato, nem muda associações: isso é só da ação de criação. Ela amplia a decisão original do entendimento da parte 2, que previa atualizar só o negócio; os dados do portal podem mudar depois da criação, então a atualização passou a acompanhar isso.
 
-Input fields a configurar: `negocioId`, `tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`, todos mapeados para os output fields de mesmo nome de `resolveDealFromSalesPortal.js`.
+Input fields a configurar: `negocioId`, `tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`, `situacaoPortal`, `camposExtrasPortal`, todos mapeados para os output fields de mesmo nome de `resolveDealFromSalesPortal.js`.
 
 #### `createDealFromSalesPortal.js`
 
@@ -128,10 +171,10 @@ Ação de criação. Roda só quando `negocioExiste` é `false`.
 
 1. Com `empresaIdPortal` preenchido: procura no HubSpot uma empresa com esse UUID; sem achar, consulta `GET /empresas/{empresaId}` no portal e cria a empresa (`razaoSocial` → `name`, `nomeFantasia` → `nome_fantasia`). Sem `empresaIdPortal`, segue sem empresa.
 2. Usa o contato inscrito no workflow (`event.object.objectId`). Se ele já tiver `id_do_portal_de_vendas` diferente do `contatoIdPortal` deste negócio, termina com erro. Vazio: consulta `GET /contatos/{contatoIdPortal}` no portal, grava o UUID, `firstname`, `phone` (normalizado, ver seção de telefone abaixo) e `email`, e aplica o responsável dele.
-3. Cria o negócio já com `id_do_portal_de_vendas` preenchido e o responsável convertido.
+3. Cria o negócio já com `id_do_portal_de_vendas` preenchido, o responsável convertido, `status_do_negocio` e os campos extras.
 4. Associa negócio e empresa (empresa principal), negócio e contato, e contato e empresa.
 
-Input fields a configurar: `uuidNegocio`, `tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`, todos mapeados para os output fields de mesmo nome de `resolveDealFromSalesPortal.js`. O contato não precisa de input field: é o objeto do evento.
+Input fields a configurar: `uuidNegocio`, `tituloPortal`, `valorPortal`, `probabilidadePortal`, `previsaoFechamentoPortal`, `funilIdPortal`, `etapaIdPortal`, `responsavelIdPortal`, `contatoIdPortal`, `empresaIdPortal`, `situacaoPortal`, `camposExtrasPortal`, todos mapeados para os output fields de mesmo nome de `resolveDealFromSalesPortal.js`. O contato não precisa de input field: é o objeto do evento.
 
 ### De-para Portal → HubSpot (parte 2)
 
@@ -145,6 +188,8 @@ Input fields a configurar: `uuidNegocio`, `tituloPortal`, `valorPortal`, `probab
 | Negócio | `funilId` | `pipeline` | de-para de `AMBIENTES` invertido |
 | Negócio | `etapaId` | `dealstage` | de-para de `AMBIENTES` invertido |
 | Negócio | `responsavelId` | `hubspot_owner_id` | regra do responsável |
+| Negócio | `situacao` | `status_do_negocio` | `aberto` → `Open`, `ganho` → `Won`, `perdido` → `Lost` |
+| Negócio | `camposExtras` | 22 propriedades de negócio | ver "Campos extras do negócio"; opção ou data inválida é ignorada com aviso no log |
 | Contato | `id` | `id_do_portal_de_vendas` | |
 | Contato | `nome` | `firstname` | nome completo em `firstname` |
 | Contato | `telefone` | `phone` | `normalizarTelefonePortal`: DDI 55 + DDD + 9 (celular) |
@@ -155,7 +200,7 @@ Input fields a configurar: `uuidNegocio`, `tituloPortal`, `valorPortal`, `probab
 | Empresa | `razaoSocial` | `name` | |
 | Empresa | `nomeFantasia` | `nome_fantasia` | |
 
-Campos do negócio no portal que ficam de fora: `situacao`, `dataCriacao`, `horaCriacao`, `detalhePerda`, `motivoPerdaId`, `ordem`. A situação (ganho ou perdido) já chega pela etapa.
+Campos do negócio no portal que ficam de fora: `dataCriacao`, `horaCriacao`, `detalhePerda`, `motivoPerdaId`, `ordem`.
 
 **Telefone (`normalizarTelefonePortal`, repetida em `syncDealFromSalesPortal.js` e `createDealFromSalesPortal.js`, precisa ficar igual nos dois):** o portal às vezes manda o telefone sem DDD (exemplo real: `"5555-5555"`, 8 dígitos). Sem DDD não há como recuperá-lo só a partir do telefone (não existe outro campo com DDD ou cidade no payload do contato), então esse caso é enviado como veio do portal, sem tentar completar. Com DDD: adiciona o DDI `55` se faltar, e insere o 9 em número local de 8 dígitos que comece em 6 a 9 (padrão de celular antigo, de antes da nona casa obrigatória); número local começando em 2 a 5 é fixo e fica como está. Essa regra de 6 a 9 é uma convenção de numeração telefônica brasileira, não um dado confirmado pela Locomotiva. Vale revisar com o time se algum DDD tiver exceção.
 
@@ -181,4 +226,5 @@ A versão de 8/12/2026 do mapa de produção usava códigos de outra planilha (`
 - **Mapa de responsáveis desatualizado:** o mapa de produção é uma foto de 14/12/2026. Vendedor que ganhar owner no HubSpot depois disso cai no owner padrão até alguém acrescentar a linha dele no código.
 - **Etapa do portal sem correspondência no HubSpot:** a integração para com erro, sem criar nem atualizar.
 - **Plano do HubSpot:** o gatilho por webhook exige Professional ou Enterprise; não conferido para a conta da Locomotiva.
+- **Opções das listas na volta:** `syncDealFromSalesPortal.js` e `createDealFromSalesPortal.js` leem as opções válidas das listas no HubSpot (`POST /crm/v3/properties/deals/batch/read`) e ignoram, com aviso no log, as que não existem. Isso exige o escopo `crm.schemas.deals.read` no private app da secret `HUBSPOT_TOKEN_PORTAL_VENDAS`. Sem o escopo, a ação segue sem validar, e uma opção desconhecida faz o HubSpot recusar a gravação do negócio inteiro. O portal de homologação tem valores de teste soltos (ex. `asd`, `1`) que cairiam nesse caso.
 - **E-mail do contato sobrescrito na atualização:** `syncDealFromSalesPortal.js` atualiza o `email` do contato a partir do portal. Trocar o e-mail de um contato no HubSpot pode ter efeitos colaterais (listas, automações, correspondência de outros workflows) fora do escopo desta ação.
